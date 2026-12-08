@@ -43,6 +43,7 @@ type config struct {
 	llmAPIKey        string
 	llmModel         string
 	llmCorrect       bool
+	mimoASRURL       string
 	asrProvider      string
 	merge            bool
 	reparagraph      bool
@@ -69,6 +70,7 @@ func main() {
 	flag.StringVar(&cfg.llmAPIKey, "llm-api-key", "", "model API key (default: DITING_LLM_API_KEY, MIMO_API_KEY, or OpenCode Xiaomi credentials)")
 	flag.StringVar(&cfg.llmModel, "llm-model", paragraph.DefaultModel, "model used to identify meeting topics")
 	flag.BoolVar(&cfg.llmCorrect, "llm-correct", true, "use the model to semantically correct paragraph text")
+	flag.StringVar(&cfg.mimoASRURL, "mimo-asr-url", engine.DefaultMiMoASRBaseURL, "MiMo cloud ASR base URL (independent of -llm-url)")
 	flag.StringVar(&cfg.asrProvider, "asr", engine.ASRProviderLocal, "final transcription provider: local or mimo")
 	flag.BoolVar(&cfg.merge, "merge", true, "merge consecutive same-speaker segments into paragraphs")
 	flag.BoolVar(&cfg.reparagraph, "reparagraph", false, "rebuild paragraphs from existing transcripts and exit")
@@ -349,7 +351,7 @@ func engineOptions(cfg config, lex *lexicon.Lexicon, onUsage func(model string, 
 		Lexicon:          lex,
 		ASRProvider:      cfg.asrProvider,
 		CloudASR: engine.NewMiMoASR(engine.MiMoASRConfig{
-			BaseURL: cfg.llmURL,
+			BaseURL: cfg.mimoASRURL,
 			APIKey:  cfg.llmAPIKey,
 			OnUsage: onUsage,
 		}),

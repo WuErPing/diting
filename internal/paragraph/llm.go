@@ -18,8 +18,8 @@ import (
 )
 
 const (
-	DefaultBaseURL = "https://token-plan-cn.xiaomimimo.com/v1"
-	DefaultModel   = "mimo-v2.6-flash"
+	DefaultBaseURL = "http://localhost:1234/v1"
+	DefaultModel   = "qwen/qwen4-35b-a3b"
 )
 
 // ErrInvalidGrouping marks a fast, malformed model reply. It must not trigger

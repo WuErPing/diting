@@ -426,16 +426,16 @@ func TestClientCheckAllowsSlowModelListing(t *testing.T) {
 
 func TestClientDefaults(t *testing.T) {
 	client := NewClient(ClientConfig{})
-	if client.Model() != "mimo-v2.6-flash" {
+	if client.Model() != "qwen/qwen4-35b-a3b" {
 		t.Fatalf("model = %q", client.Model())
 	}
-	if client.baseURL != "https://token-plan-cn.xiaomimimo.com/v1" {
+	if client.baseURL != "http://localhost:1234/v1" {
 		t.Fatalf("base URL = %q", client.baseURL)
 	}
 }
 
 func TestMiMoRequestUsesDocumentedParameters(t *testing.T) {
-	client := NewClient(ClientConfig{})
+	client := NewClient(ClientConfig{BaseURL: "https://token-plan-cn.xiaomimimo.com/v1"})
 	request := client.chatRequest([]string{"讨论预算"})
 	if request.MaxTokens != 0 || request.MaxCompletionTokens != 2048 {
 		t.Fatalf("token budget = max_tokens %d / max_completion_tokens %d", request.MaxTokens, request.MaxCompletionTokens)

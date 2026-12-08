@@ -14,8 +14,9 @@ import (
 )
 
 const (
-	DefaultMiMoASRModel = "mimo-v2.5-asr"
-	maxASRResponseBytes = 1 << 20
+	DefaultMiMoASRBaseURL = "https://token-plan-cn.xiaomimimo.com/v1"
+	DefaultMiMoASRModel   = "mimo-v2.5-asr"
+	maxASRResponseBytes   = 1 << 20
 )
 
 type AudioTranscriber interface {
@@ -43,6 +44,9 @@ type MiMoASR struct {
 }
 
 func NewMiMoASR(config MiMoASRConfig) *MiMoASR {
+	if config.BaseURL == "" {
+		config.BaseURL = DefaultMiMoASRBaseURL
+	}
 	if config.Model == "" {
 		config.Model = DefaultMiMoASRModel
 	}

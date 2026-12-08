@@ -20,7 +20,7 @@
 - 小米 `mimo-v2.5-asr`：可选的最终分段识别，通过 Token Plan OpenAI 兼容 `/chat/completions` 上传 Base64 WAV（`input_audio`），失败时回退本地 SenseVoice；默认关闭。
 - Go 标准库 `net/http`、`embed`：本地 API、SSE 和内嵌静态控制台。
 - 原生 HTML/CSS/JavaScript，无前端构建步骤和外部 CDN。
-- OpenAI 兼容模型 API：默认 `https://token-plan-cn.xiaomimimo.com/v1` 与 `mimo-v2.6-flash`，支持 API Key、远程 HTTPS 和本机 LM Studio，用于会议议题边界、价值判断与语义修正；不可用时降级为按说话人拼接并暂不生成新主题。
+- OpenAI 兼容模型 API：默认本机 LM Studio `http://localhost:1234/v1` 与 `qwen/qwen4-35b-a3b`，支持 API Key、远程 HTTPS 和本机 LM Studio，用于会议议题边界、价值判断与语义修正；不可用时降级为按说话人拼接并暂不生成新主题。MiMo 云端 ASR 使用独立的 `-mimo-asr-url`，默认 `https://token-plan-cn.xiaomimimo.com/v1`。
 - macOS 自带 `/usr/bin/afconvert`：把 WAV 编码为 AAC-LC 32 kbps 单声道 M4A，并在重转写时把 M4A 解码为 16 kHz WAV；不可用时退回 WAV。
 
 ### Commands
@@ -78,7 +78,7 @@ func (e *Engine) Start(ctx context.Context) error {
 - `DELETE /api/days/{date}?dryRun=1`：校验 `YYYY-MM-DD` 与同源请求；`dryRun` 时只返回影响面预览。真实删除前把当天转写快照写入 `data/backups/`，随后删除当天转写及相交段落，把 `audio/YYYYMMDD` 移到废纸篓；返回删除计数、废纸篓路径、快照路径，并广播 SSE `archive`。
 - `POST /api/days/{date}/minutes`：读取本地日期属于当天的全部非空、非纯语气词转写，附带时间和说话人显示名，用当前段落模型生成 Markdown 会议纪要；返回日期、实际参与总结的转写段数和 Markdown 正文，不改写原始转写或派生段落。日历选择日期后可生成、预览并下载 `.md` 文件。
 - `POST /api/days/{date}/topics`：用当前段落模型重建本地开始时间属于当天的全部派生段落和主题分类；其他日期保持不变，原始转写不改写，返回日期、转写数、run、模型切分、单句、降级和段落计数。日历选择日期后通过“主题分类”触发，并刷新当天文稿与主题索引。
-- `GET /api/settings`：返回当前段落模型、语义修正开关与 ASR 选择；`PUT /api/settings` 接收 `{"model":"mimo-v2.6-flash","correct":false,"asr":"local|mimo"}` 并原子持久化，实时应用后续识别与段落处理。
+- `GET /api/settings`：返回当前段落模型、语义修正开关与 ASR 选择；`PUT /api/settings` 接收 `{"model":"qwen/qwen4-35b-a3b","correct":false,"asr":"local|mimo"}` 并原子持久化，实时应用后续识别与段落处理。
 - `GET /api/models`：返回当前 OpenAI 兼容端点的模型 ID 列表。
 - `GET /api/speakers`：返回说话人稳定标签、显示名、计数与更新时间。
 - `GET /api/speakers/samples`：按注册表顺序返回每个稳定声纹标签最近一条具有非空转写的样板句子及录音元信息；没有可用样板时省略 `sample`，空白转写与未登记标签不作为样板。
@@ -144,7 +144,7 @@ Success criteria: after startup, listening can be started and stopped from `http
 - Xiaomi `mimo-v2.5-asr`: optional final-segment recognition via the Token Plan OpenAI-compatible `/chat/completions` endpoint, uploading Base64 WAV (`input_audio`), falling back to local SenseVoice on failure; disabled by default.
 - Go standard library `net/http`, `embed`: local API, SSE, and embedded static console.
 - Native HTML/CSS/JavaScript, no frontend build step or external CDN.
-- OpenAI-compatible model API: default `https://token-plan-cn.xiaomimimo.com/v1` with `mimo-v2.6-flash`; supports API keys, remote HTTPS, and local LM Studio; used for meeting topic boundaries, value judgments, and semantic correction; degrades to single-speaker concatenation without new topics when unavailable.
+- OpenAI-compatible model API: default local LM Studio `http://localhost:1234/v1` with `qwen/qwen4-35b-a3b`; supports API keys, remote HTTPS, and local LM Studio; used for meeting topic boundaries, value judgments, and semantic correction; degrades to single-speaker concatenation without new topics when unavailable. MiMo cloud ASR uses the independent `-mimo-asr-url`, defaulting to `https://token-plan-cn.xiaomimimo.com/v1`.
 - macOS built-in `/usr/bin/afconvert`: encodes WAV to AAC-LC 32 kbps mono M4A and decodes M4A back to 16 kHz WAV during retranscription; falls back to WAV when unavailable.
 
 ### Commands
@@ -202,7 +202,7 @@ Unit tests cover the speaker registry (including aliases and voiceprint update r
 - `DELETE /api/days/{date}?dryRun=1`: validates `YYYY-MM-DD` and same-origin requests; with `dryRun` it only returns an impact preview. Before a real deletion, the day's transcript snapshot is written to `data/backups/`, then the day's transcripts and intersecting paragraphs are deleted and `audio/YYYYMMDD` is moved to the Trash; returns deletion counts, Trash path, snapshot path, and broadcasts SSE `archive`.
 - `POST /api/days/{date}/minutes`: reads all non-empty transcripts whose local date falls on that day, with timestamps and speaker display names, and generates Markdown meeting minutes with the current paragraph model; returns the date, transcript segment count, and Markdown body without rewriting original transcripts or derived paragraphs. After selecting a date in the calendar, minutes can be generated, previewed, and downloaded as `.md`.
 - `POST /api/days/{date}/topics`: rebuilds all derived paragraphs and topic classifications whose local start date falls on that day with the current paragraph model; other dates remain unchanged and original transcripts are not rewritten; returns the date, transcript count, run, model-split, single-sentence, degraded, and paragraph counts. Selecting a calendar date exposes “Classify topics”, which refreshes that day's transcript and topic index.
-- `GET /api/settings`: returns the current paragraph model, semantic correction toggle, and ASR selection; `PUT /api/settings` accepts `{"model":"mimo-v2.6-flash","correct":false,"asr":"local|mimo"}`, persists atomically, and applies to subsequent recognition and paragraph processing in real time.
+- `GET /api/settings`: returns the current paragraph model, semantic correction toggle, and ASR selection; `PUT /api/settings` accepts `{"model":"qwen/qwen4-35b-a3b","correct":false,"asr":"local|mimo"}`, persists atomically, and applies to subsequent recognition and paragraph processing in real time.
 - `GET /api/models`: returns the model ID list of the current OpenAI-compatible endpoint.
 - `GET /api/speakers`: returns speaker stable labels, display names, counts, and update times.
 - `GET /api/speakers/samples`: returns, in registry order, the most recent sample sentence with a non-empty transcript for each stable voiceprint label plus recording metadata; `sample` is omitted when no sample is available, and blank transcripts and unregistered labels are not used as samples.
