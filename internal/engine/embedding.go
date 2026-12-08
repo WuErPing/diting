@@ -39,7 +39,7 @@ func selectSpeakerEmbedding(full []float32, embeddings [][]float32, weights []fl
 		return full, 1
 	}
 	dominant, quality := speaker.AggregateEmbeddings(embeddings, weights)
-	if quality >= 0.6 {
+	if quality >= 0.999 {
 		return full, quality
 	}
 	return dominant, quality

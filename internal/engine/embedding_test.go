@@ -41,6 +41,18 @@ func TestSelectSpeakerEmbeddingUsesDominantWindowsWhenSpeakersSplit(t *testing.T
 	}
 }
 
+func TestSelectSpeakerEmbeddingRejectsMixedFullEmbedding(t *testing.T) {
+	full := []float32{0.6, 0.8}
+	windows := [][]float32{{1, 0}, {0.99, 0.1}, {0.98, 0.05}, {0, 1}}
+	embedding, quality := selectSpeakerEmbedding(full, windows, nil)
+	if quality != 0.75 {
+		t.Fatalf("quality = %f, want 0.75", quality)
+	}
+	if embedding[0] < 0.99 {
+		t.Fatal("mostly consistent windows kept the mixed full-segment embedding")
+	}
+}
+
 func TestEmbeddingWindowsCoverLongSegmentWithOverlap(t *testing.T) {
 	windows := embeddingWindows(SampleRate * 5)
 	want := [][2]int{

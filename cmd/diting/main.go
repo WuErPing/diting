@@ -65,7 +65,7 @@ func main() {
 	flag.StringVar(&cfg.verifyWAV, "verify-wav", "", "verify recognition with a WAV file and exit")
 	flag.BoolVar(&cfg.retranscribe, "retranscribe", false, "re-run all saved records with the current models and exit")
 	flag.StringVar(&cfg.speakerModel, "speaker-model", "", "speaker embedding model (default: <models>/"+engine.SpeakerModelName+")")
-	flag.Float64Var(&cfg.speakerThreshold, "speaker-threshold", 0.45, "cosine threshold for speaker matching")
+	flag.Float64Var(&cfg.speakerThreshold, "speaker-threshold", 0.65, "cosine threshold for speaker matching")
 	flag.StringVar(&cfg.llmURL, "llm-url", paragraph.DefaultBaseURL, "OpenAI-compatible model API base URL (remote APIs require HTTPS)")
 	flag.StringVar(&cfg.llmAPIKey, "llm-api-key", "", "model API key (default: DITING_LLM_API_KEY, MIMO_API_KEY, or OpenCode Xiaomi credentials)")
 	flag.StringVar(&cfg.llmModel, "llm-model", paragraph.DefaultModel, "model used to identify meeting topics")

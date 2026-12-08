@@ -39,8 +39,8 @@ func TestIdentifySkipsLowQualityAndAmbiguousUpdates(t *testing.T) {
 	registry.Identify([]float32{1, 0}, 3*time.Second)
 	registry.Identify([]float32{0, 1}, 3*time.Second)
 
-	if got := registry.IdentifyWithQuality([]float32{1, 0.05}, 3*time.Second, 0.5); got != "说话人1" {
-		t.Fatalf("low quality match = %q", got)
+	if got := registry.IdentifyWithQuality([]float32{1, 0.05}, 3*time.Second, 0.5); got != "" {
+		t.Fatalf("low quality match = %q, want unknown", got)
 	}
 	if registry.profiles[0].Count != 1 {
 		t.Fatal("low quality embedding updated a centroid")

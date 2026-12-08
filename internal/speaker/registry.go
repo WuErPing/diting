@@ -109,15 +109,16 @@ func Open(path string, dim int, threshold float32) (*Registry, error) {
 }
 
 // Identify returns the matching speaker name. Short segments only match; they
-// never update a centroid. A new speaker is enrolled only when the best score
-// is clearly below the threshold, which avoids fragmenting one voice.
+// never update a centroid. Low-quality audio stays unknown, and named speakers
+// require a full-threshold match. New speakers enroll only below the uncertain
+// match band, which avoids fragmenting one voice.
 func (r *Registry) Identify(embedding []float32, duration time.Duration) string {
 	return r.IdentifyWithQuality(embedding, duration, 1)
 }
 
 func (r *Registry) IdentifyWithQuality(embedding []float32, duration time.Duration, quality float32) string {
 	normalized := Normalize(embedding)
-	if normalized == nil || len(normalized) != r.dim {
+	if normalized == nil || len(normalized) != r.dim || quality < minEmbeddingQuality {
 		return ""
 	}
 
@@ -143,6 +144,9 @@ func (r *Registry) IdentifyWithQuality(embedding []float32, duration time.Durati
 			return profile.Name
 		}
 		if score >= r.threshold-enrollMargin {
+			if profile.Alias != "" {
+				return ""
+			}
 			return profile.Name
 		}
 	}

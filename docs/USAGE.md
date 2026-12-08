@@ -47,7 +47,7 @@ go build -o bin/diting ./cmd/diting
 -data data              录音与文本目录
 -autostart=true         进程启动后自动打开麦克风
 -speaker-model FILE     声纹模型，默认 <models>/3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx
--speaker-threshold 0.45 说话人匹配的余弦阈值，调高更易拆分，调低更易合并
+-speaker-threshold 0.65 说话人匹配的余弦阈值，调高更易拆分，调低更易合并
 -verify-wav FILE        用 WAV 验证真实模型识别后退出
 -retranscribe           用当前模型全量重跑历史记录后退出
 -llm-url http://localhost:1234/v1  OpenAI 兼容模型 API；默认本机 LM Studio，远程地址必须用 HTTPS
@@ -124,7 +124,7 @@ DITING_LOG_LEVEL=LEVEL        日志级别：debug、info、warn、error，默�
 - 不短于 4 秒的片段会提取重叠的 3 秒窗口声纹，检测多人抢话和窗口分歧；低一致性片段不新建说话人，也不更新质心。
 - 只有匹配质量、窗口质量和候选区分度均满足要求时才更新质心，减少误匹配污染。
 - 得分落在 `[阈值-0.08, 阈值)` 时复用得分最高的说话人但不更新中心；只有明显低于阈值、窗口质量合格且时长不短于 3 秒才新建标签。
-- `-speaker-threshold` 默认 `0.45`：调高更易拆出新说话人，调低更易合并，建议用人工确认过的测试集评估后调整。
+- `-speaker-threshold` 默认 `0.65`：调高更易拆出新说话人，调低更易合并，建议用人工确认过的测试集评估后调整。
 - 声纹模型缺失或加载失败不会阻塞启动，只是记录不带说话人标签。
 
 可在控制台点击标签设置别名，也可通过 `PATCH /api/speakers/{label}` 设置。别名最长 32 字，不能与其他别名或稳定标签重名。
@@ -389,7 +389,7 @@ Press `Ctrl+C` to stop the service. The program closes the microphone, flushes t
 -data data              Recording and text directory
 -autostart=true         Open the microphone automatically after startup
 -speaker-model FILE     Voiceprint model, default <models>/3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx
--speaker-threshold 0.45 Cosine threshold for speaker matching; higher splits more, lower merges more
+-speaker-threshold 0.65 Cosine threshold for speaker matching; higher splits more, lower merges more
 -verify-wav FILE        Verify real model recognition with a WAV file, then exit
 -retranscribe           Re-run all history with the current model, then exit
 -llm-url http://localhost:1234/v1  OpenAI-compatible model API; defaults to local LM Studio; remote addresses must use HTTPS
@@ -466,7 +466,7 @@ Each VAD segment is labeled with a single dominant speaker. Stable labels `说�
 - Segments of at least 4 seconds extract overlapping 3-second window voiceprints to detect overlapping speech and window divergence; low-consistency segments neither create new speakers nor update centroids.
 - Centroids are updated only when match quality, window quality, and candidate distinctiveness all meet requirements, reducing contamination from mismatches.
 - Scores in `[threshold-0.08, threshold)` reuse the highest-scoring speaker without updating the centroid; a new label is created only when clearly below the threshold, with acceptable window quality and a duration of at least 3 seconds.
-- `-speaker-threshold` defaults to `0.45`: higher values split out new speakers more easily, lower values merge more; adjust after evaluating against a manually verified test set.
+- `-speaker-threshold` defaults to `0.65`: higher values split out new speakers more easily, lower values merge more; adjust after evaluating against a manually verified test set.
 - A missing or failed voiceprint model does not block startup; records simply carry no speaker label.
 
 Set aliases by clicking a label in the console or via `PATCH /api/speakers/{label}`. Aliases are at most 32 characters and must not duplicate other aliases or stable labels.

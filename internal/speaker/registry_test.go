@@ -172,6 +172,23 @@ func TestUncertainMatchReusesSpeakerWithoutEnrolling(t *testing.T) {
 	}
 }
 
+func TestUncertainMatchDoesNotUseNamedSpeaker(t *testing.T) {
+	registry, err := Open("", 4, 0.65)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry.Identify([]float32{1, 0, 0, 0}, 3*time.Second)
+	if err := registry.SetAlias("说话人1", "王鹏"); err != nil {
+		t.Fatal(err)
+	}
+	if got := registry.Identify([]float32{0.6, 0.8, 0, 0}, 3*time.Second); got != "" {
+		t.Fatalf("uncertain named match = %q, want unknown", got)
+	}
+	if registry.profiles[0].Count != 1 {
+		t.Fatal("uncertain named match updated the centroid")
+	}
+}
+
 func TestBlendWeightIsCapped(t *testing.T) {
 	sum := blend([]float32{1, 0}, 100, []float32{0, 1})
 	if sum[0] != maxBlendWeight || sum[1] != 1 {
