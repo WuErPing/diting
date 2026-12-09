@@ -108,7 +108,7 @@ DITING_LOG_LEVEL=LEVEL        日志级别：debug、info、warn、error，默�
 - **ASR**：用当前本地或 MiMo 模型重新识别该段全部录音，并同步更新原始转写和该段落；任一录音不可用时整段不改。
 - **总结**：生成独立摘要并显示在正文下方，不改写原文、主题名称或主题简介；纯语气词段落不提供总结操作。
 
-选择日期后，可用当前段落模型点击“主题分类”重建当天的派生段落和主题索引，其他日期及原始转写不受影响。也可用当前段落模型生成当天会议纪要，查看渲染结果与 Markdown 原文并下载 `.md`；纯语气词转写不会送入纪要模型。会议纪要保存在 `data/minutes/`，之后可重新打开；生成纪要不会改写原始转写或派生段落。
+选择日期后，可用当前段落模型点击“主题分类”重建当天的派生段落和主题索引，其他日期及原始转写不受影响。也可用当前段落模型生成当天会议纪要，查看渲染结果与 Markdown 原文并下载 `.md`；纯语气词转写不会送入纪要模型。相邻转写静音达到 30 分钟，或持续出现至少两条与原人群完全无交集的新声纹时，会分别生成带时段标题的多场会议纪要，并用分隔线展示；普通多人轮流发言不会因此拆分。会议纪要保存在 `data/minutes/`，之后可重新打开；生成和重新生成纪要都不会改写原始转写或派生段落。
 
 #### 声音记录与配置
 
@@ -450,7 +450,7 @@ Each derived paragraph offers these actions:
 - **ASR**: re-recognizes all recordings of the paragraph with the current local or MiMo model, updating both the original transcripts and the paragraph; if any recording is unavailable, the whole paragraph is left unchanged.
 - **Summarize**: generates a standalone digest shown below the body, without rewriting the original text, topic name, or topic summary.
 
-After selecting a date, “Classify topics” rebuilds that day's derived paragraphs and topic index with the current paragraph model without changing other dates or original transcripts. You can also generate that day's meeting minutes with the current paragraph model, view the rendered result and raw Markdown, and download the `.md`. Minutes are saved in `data/minutes/` and can be reopened later; generating minutes never rewrites original transcripts or derived paragraphs.
+After selecting a date, “Classify topics” rebuilds that day's derived paragraphs and topic index with the current paragraph model without changing other dates or original transcripts. You can also generate that day's meeting minutes with the current paragraph model, view the rendered result and raw Markdown, and download the `.md`. Silence of at least 30 minutes, or a sustained new voiceprint group with at least two labels and no overlap with the previous group, produces separate meeting minutes with time-range titles and dividers; ordinary multi-speaker turns stay together. Minutes are saved in `data/minutes/` and can be reopened later; generating or regenerating minutes never rewrites original transcripts or derived paragraphs.
 
 #### Records and Settings
 

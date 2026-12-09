@@ -59,7 +59,7 @@ paths:
             pattern: '^\d{4}-\d{2}-\d{2}$'
       responses:
         '200':
-          description: Date, transcript segment count, Markdown minutes, and generation time; minutes persist to data/minutes and can be reopened via GET at any time
+          description: Date, transcript segment count, Markdown minutes, and generation time; 30-minute silence or a clear voiceprint-group change produces separate meeting minutes divided by ---; minutes persist to data/minutes and can be reopened via GET at any time
           content:
             application/json:
               schema:
@@ -680,7 +680,7 @@ components:
           type: integer
         markdown:
           type: string
-          description: Daily meeting minutes in Markdown format
+          description: Daily meeting minutes in Markdown format; separate meetings have time-range titles and are divided by ---
         generatedAt:
           type: string
           format: date-time

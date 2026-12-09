@@ -58,7 +58,7 @@ paths:
             pattern: '^\d{4}-\d{2}-\d{2}$'
       responses:
         '200':
-          description: 日期、转写段数、Markdown 会议纪要与生成时间；纪要持久化到 data/minutes，可随时通过 GET 重新打开
+          description: 日期、转写段数、Markdown 会议纪要与生成时间；30 分钟静音或明显声纹人群变化会生成多场纪要并以 --- 分隔；纪要持久化到 data/minutes，可随时通过 GET 重新打开
           content:
             application/json:
               schema:
@@ -679,7 +679,7 @@ components:
           type: integer
         markdown:
           type: string
-          description: Markdown 格式的每日会议纪要
+          description: Markdown 格式的每日会议纪要；多场会议带各自时段标题并以 --- 分隔
         generatedAt:
           type: string
           format: date-time

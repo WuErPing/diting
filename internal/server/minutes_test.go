@@ -8,7 +8,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"diting/internal/paragraph"
 	"diting/internal/store"
@@ -144,6 +146,84 @@ func TestHandleSummarizeDayPersistsMinutes(t *testing.T) {
 	}
 	if loaded.Markdown != saved.Markdown || !loaded.GeneratedAt.Equal(saved.GeneratedAt) {
 		t.Fatalf("loaded = %+v, saved = %+v", loaded, saved)
+	}
+}
+
+func TestDayMinutesGenerateRegenerateAndReopenMultipleMeetings(t *testing.T) {
+	segmentStore, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = segmentStore.Close() })
+	start := time.Date(2026, 11, 7, 9, 0, 0, 0, time.Local)
+	if err := segmentStore.Rewrite([]store.Segment{
+		{ID: "morning", StartedAt: start, EndedAt: start.Add(time.Second), Speaker: "说话人1", Text: "上午确定预算。"},
+		{ID: "afternoon", StartedAt: start.Add(30*time.Minute + time.Second), EndedAt: start.Add(30*time.Minute + 2*time.Second), Speaker: "说话人1", Text: "下午确定发布。"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	modelCalls := 0
+	modelServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		modelCalls++
+		content := "# 2026-11-07 09:00-09:00 会议纪要"
+		if modelCalls%2 == 0 {
+			content = "# 2026-11-07 09:30-09:30 会议纪要"
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []map[string]any{{
+				"message":       map[string]any{"content": content},
+				"finish_reason": "stop",
+			}},
+		})
+	}))
+	defer modelServer.Close()
+	client := paragraph.NewClient(paragraph.ClientConfig{BaseURL: modelServer.URL, Model: "minutes-model"})
+	worker := paragraph.NewWorker(paragraph.WorkerOptions{Segments: segmentStore, Summarizer: client, Logf: t.Logf})
+	settings, err := paragraph.OpenSettings("", client, worker, paragraph.Snapshot{Model: "minutes-model"}, t.Logf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := &Server{store: segmentStore, settings: settings}
+
+	generate := func() store.Minutes {
+		t.Helper()
+		request := httptest.NewRequest(http.MethodPost, "/api/days/2026-11-07/minutes", nil)
+		request.SetPathValue("date", "2026-11-07")
+		recorder := httptest.NewRecorder()
+		server.handleSummarizeDay(recorder, request)
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body)
+		}
+		var record store.Minutes
+		if err := json.Unmarshal(recorder.Body.Bytes(), &record); err != nil {
+			t.Fatal(err)
+		}
+		return record
+	}
+
+	first := generate()
+	if modelCalls != 2 || first.Segments != 2 || !strings.Contains(first.Markdown, "\n\n---\n\n") {
+		t.Fatalf("first generation: calls = %d, record = %+v", modelCalls, first)
+	}
+	second := generate()
+	if modelCalls != 4 || second.Markdown != first.Markdown {
+		t.Fatalf("regeneration: calls = %d, first = %+v, second = %+v", modelCalls, first, second)
+	}
+
+	request := httptest.NewRequest(http.MethodGet, "/api/days/2026-11-07/minutes", nil)
+	request.SetPathValue("date", "2026-11-07")
+	recorder := httptest.NewRecorder()
+	server.handleGetDayMinutes(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("get status = %d, body = %s", recorder.Code, recorder.Body)
+	}
+	var reopened store.Minutes
+	if err := json.Unmarshal(recorder.Body.Bytes(), &reopened); err != nil {
+		t.Fatal(err)
+	}
+	if modelCalls != 4 || reopened.Markdown != second.Markdown || reopened.GeneratedAt.IsZero() {
+		t.Fatalf("reopened = %+v, model calls = %d", reopened, modelCalls)
 	}
 }
 

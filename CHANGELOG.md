@@ -34,6 +34,7 @@
 - **段落处理**：新语句到达后异步重判当前议题，支持历史回填和失败重试；只合并同一说话人的连续发言，说话人变化时强制拆分；语义修正增加编辑预算，避免模型过度改写原文。
 - **实时界面**：以人声状态动画和文稿内联临时文本取代独立实时转录面板；统一使用小篆风格品牌标志和 favicon。
 - **语气词过滤**：合并文稿默认隐藏纯语气词段落并可一键恢复，按天纪要不再把语气词送入模型；原始转写、录音和 Markdown 下载保持完整。
+- **会议纪要拆分**：生成和重新生成按天纪要时，30 分钟静音或持续、完全无交集的新声纹人群会拆成带各自时段的多场纪要，普通多人轮流发言仍保持一份。
 - **接口与日志**：完善归档、文稿、段落、设置和说话人接口的查询能力，应用及 worker 日志统一为英文。
 
 #### 修复
@@ -73,6 +74,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Paragraph processing**: The current topic is re-evaluated asynchronously as new utterances arrive, with history backfill and failure retries; only consecutive speech from the same speaker is merged, with forced splits at speaker changes; semantic correction gained an edit budget to prevent the model from over-rewriting the original text.
 - **Real-time interface**: A voice-state animation and inline interim text in the transcript replace the separate live transcription panel; a unified seal-script brand logo and favicon.
 - **Filler filtering**: The merged transcript hides filler-only paragraphs by default with a one-click restore, and daily minutes no longer send filler utterances to the model; original transcripts, recordings, and Markdown downloads remain complete.
+- **Meeting-minute splitting**: Generating or regenerating daily minutes now separates meetings at 30-minute silence or a sustained, completely disjoint new voiceprint group, with individual time ranges; ordinary multi-speaker turns remain in one set of minutes.
 - **APIs and logging**: Improved query capabilities for archive, transcript, paragraph, settings, and speaker endpoints; application and worker logs standardized in English.
 
 #### Fixed
