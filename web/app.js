@@ -1154,6 +1154,7 @@ function connectEvents() {
     setSpeaking(false);
     hideLivePreview();
     loadStatus();
+    loadDays();
     loadStats();
     schedulePreviewRefresh();
   });
