@@ -180,7 +180,7 @@ func TestDayMinutesGenerateRegenerateAndReopenMultipleMeetings(t *testing.T) {
 	defer modelServer.Close()
 	client := paragraph.NewClient(paragraph.ClientConfig{BaseURL: modelServer.URL, Model: "minutes-model"})
 	worker := paragraph.NewWorker(paragraph.WorkerOptions{Segments: segmentStore, Summarizer: client, Logf: t.Logf})
-	settings, err := paragraph.OpenSettings("", client, worker, paragraph.Snapshot{Model: "minutes-model"}, t.Logf)
+	settings, err := paragraph.OpenSettings("", client, client, worker, paragraph.Snapshot{Model: "minutes-model", MinutesModel: "minutes-model"}, t.Logf)
 	if err != nil {
 		t.Fatal(err)
 	}

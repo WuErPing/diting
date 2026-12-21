@@ -13,28 +13,29 @@ import (
 )
 
 type fakeSettings struct {
-	snapshot    paragraph.Snapshot
-	models      []string
-	modelErr    error
-	updateErr   error
-	updated     bool
-	lastModel   string
-	lastCorrect bool
-	lastASR     string
+	snapshot         paragraph.Snapshot
+	models           []string
+	modelErr         error
+	updateErr        error
+	updated          bool
+	lastModel        string
+	lastMinutesModel string
+	lastCorrect      bool
+	lastASR          string
 }
 
 func (f *fakeSettings) Snapshot() paragraph.Snapshot { return f.snapshot }
 
-func (f *fakeSettings) Update(model string, correct bool, providers ...string) error {
+func (f *fakeSettings) Update(model, minutesModel string, correct bool, providers ...string) error {
 	f.updated = true
-	f.lastModel, f.lastCorrect = model, correct
+	f.lastModel, f.lastMinutesModel, f.lastCorrect = model, minutesModel, correct
 	if len(providers) > 0 {
 		f.lastASR = providers[0]
 	}
 	if f.updateErr != nil {
 		return f.updateErr
 	}
-	f.snapshot = paragraph.Snapshot{Model: model, Correct: correct, ASR: f.lastASR}
+	f.snapshot = paragraph.Snapshot{Model: model, MinutesModel: minutesModel, Correct: correct, ASR: f.lastASR}
 	return nil
 }
 
@@ -66,7 +67,7 @@ func (f *fakeSettings) SplitRecent(context.Context, int) (paragraph.RebuildStats
 }
 
 func TestHandleSettings(t *testing.T) {
-	settings := &fakeSettings{snapshot: paragraph.Snapshot{Model: "m", Correct: true, ASR: "mimo"}}
+	settings := &fakeSettings{snapshot: paragraph.Snapshot{Model: "m", MinutesModel: "minutes", Correct: true, ASR: "mimo"}}
 	server := &Server{settings: settings}
 
 	recorder := httptest.NewRecorder()
@@ -75,15 +76,16 @@ func TestHandleSettings(t *testing.T) {
 		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body)
 	}
 	var response struct {
-		Available bool   `json:"available"`
-		Model     string `json:"model"`
-		Correct   bool   `json:"correct"`
-		ASR       string `json:"asr"`
+		Available    bool   `json:"available"`
+		Model        string `json:"model"`
+		MinutesModel string `json:"minutesModel"`
+		Correct      bool   `json:"correct"`
+		ASR          string `json:"asr"`
 	}
 	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
 		t.Fatal(err)
 	}
-	if !response.Available || response.Model != "m" || !response.Correct || response.ASR != "mimo" {
+	if !response.Available || response.Model != "m" || response.MinutesModel != "minutes" || !response.Correct || response.ASR != "mimo" {
 		t.Fatalf("response = %+v", response)
 	}
 }
@@ -113,21 +115,21 @@ func TestHandleSettingsUnavailable(t *testing.T) {
 }
 
 func TestHandleSettingsUpdate(t *testing.T) {
-	settings := &fakeSettings{snapshot: paragraph.Snapshot{Model: "old", Correct: true}}
+	settings := &fakeSettings{snapshot: paragraph.Snapshot{Model: "old", MinutesModel: "old-minutes", Correct: true}}
 	server := &Server{settings: settings}
 
-	request := httptest.NewRequest(http.MethodPut, "/api/settings", strings.NewReader(`{"model":"new","correct":false,"asr":"mimo"}`))
+	request := httptest.NewRequest(http.MethodPut, "/api/settings", strings.NewReader(`{"model":"new","minutesModel":"new-minutes","correct":false,"asr":"mimo"}`))
 	request.Header.Set("Content-Type", "application/json")
 	recorder := httptest.NewRecorder()
 	server.handleSettingsUpdate(recorder, request)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body)
 	}
-	if !settings.updated || settings.lastModel != "new" || settings.lastCorrect || settings.lastASR != "mimo" {
+	if !settings.updated || settings.lastModel != "new" || settings.lastMinutesModel != "new-minutes" || settings.lastCorrect || settings.lastASR != "mimo" {
 		t.Fatalf("update = %+v", settings)
 	}
 	body := recorder.Body.String()
-	if !strings.Contains(body, `"model":"new"`) || !strings.Contains(body, `"correct":false`) {
+	if !strings.Contains(body, `"model":"new"`) || !strings.Contains(body, `"minutesModel":"new-minutes"`) || !strings.Contains(body, `"correct":false`) {
 		t.Fatalf("body = %s", body)
 	}
 
@@ -161,6 +163,21 @@ func TestHandleSettingsUpdate(t *testing.T) {
 	server.handleSettingsUpdate(recorder, wrongType)
 	if recorder.Code != http.StatusUnsupportedMediaType {
 		t.Fatalf("wrong content type status = %d", recorder.Code)
+	}
+}
+
+func TestHandleSettingsUpdateWithoutMinutesModelPreservesCurrent(t *testing.T) {
+	settings := &fakeSettings{snapshot: paragraph.Snapshot{Model: "old", MinutesModel: "keep-minutes", ASR: "local"}}
+	server := &Server{settings: settings}
+	request := httptest.NewRequest(http.MethodPut, "/api/settings", strings.NewReader(`{"model":"new","correct":false}`))
+	request.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+	server.handleSettingsUpdate(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body)
+	}
+	if settings.lastMinutesModel != "keep-minutes" {
+		t.Fatalf("minutes model = %q", settings.lastMinutesModel)
 	}
 }
 

@@ -25,19 +25,21 @@ const (
 // rather than tripping the 模型服务 unavailability cooldown.
 var ErrInvalidSettings = errors.New("设置无效")
 
-// Snapshot is the runtime-controllable model state: paragraph splitting and
-// correction, plus the final ASR provider.
+// Snapshot is the runtime-controllable model state: paragraph splitting,
+// meeting minutes, correction, and the final ASR provider.
 type Snapshot struct {
-	Model   string `json:"model"`
-	Correct bool   `json:"correct"`
-	ASR     string `json:"asr"`
+	Model        string `json:"model"`
+	MinutesModel string `json:"minutesModel"`
+	Correct      bool   `json:"correct"`
+	ASR          string `json:"asr"`
 }
 
 type settingsFile struct {
-	Version int    `json:"version"`
-	Model   string `json:"model"`
-	Correct bool   `json:"correct"`
-	ASR     string `json:"asr"`
+	Version      int    `json:"version"`
+	Model        string `json:"model"`
+	MinutesModel string `json:"minutesModel"`
+	Correct      bool   `json:"correct"`
+	ASR          string `json:"asr"`
 }
 
 type ASRController interface {
@@ -51,10 +53,12 @@ type Settings struct {
 	mu            sync.RWMutex
 	path          string
 	model         string
+	minutesModel  string
 	correct       bool
 	asr           string
 	asrController ASRController
 	client        *Client
+	minutesClient *Client
 	worker        *Worker
 	logf          func(format string, args ...any)
 }
@@ -62,21 +66,26 @@ type Settings struct {
 // OpenSettings loads data/settings.json (falling back to defaults when absent)
 // and applies the result to the client and worker. Once the file exists it is
 // the source of truth, so the CLI flags only seed the first run.
-func OpenSettings(path string, client *Client, worker *Worker, defaults Snapshot, logf func(format string, args ...any), controllers ...ASRController) (*Settings, error) {
+func OpenSettings(path string, client, minutesClient *Client, worker *Worker, defaults Snapshot, logf func(format string, args ...any), controllers ...ASRController) (*Settings, error) {
 	if logf == nil {
 		logf = log.Printf
 	}
 	if defaults.ASR == "" {
 		defaults.ASR = ASRProviderLocal
 	}
+	if strings.TrimSpace(defaults.MinutesModel) == "" {
+		defaults.MinutesModel = defaults.Model
+	}
 	s := &Settings{
-		path:    path,
-		model:   defaults.Model,
-		correct: defaults.Correct,
-		asr:     defaults.ASR,
-		client:  client,
-		worker:  worker,
-		logf:    logf,
+		path:          path,
+		model:         defaults.Model,
+		minutesModel:  defaults.MinutesModel,
+		correct:       defaults.Correct,
+		asr:           defaults.ASR,
+		client:        client,
+		minutesClient: minutesClient,
+		worker:        worker,
+		logf:          logf,
 	}
 	if len(controllers) > 0 {
 		s.asrController = controllers[0]
@@ -95,6 +104,11 @@ func OpenSettings(path string, client *Client, worker *Worker, defaults Snapshot
 		if model := strings.TrimSpace(file.Model); model != "" {
 			s.model = model
 		}
+		if minutesModel := strings.TrimSpace(file.MinutesModel); minutesModel != "" {
+			s.minutesModel = minutesModel
+		} else {
+			s.minutesModel = s.model
+		}
 		s.correct = file.Correct
 		if file.ASR == ASRProviderLocal || file.ASR == ASRProviderMiMo {
 			s.asr = file.ASR
@@ -103,6 +117,9 @@ func OpenSettings(path string, client *Client, worker *Worker, defaults Snapshot
 	if strings.TrimSpace(s.model) == "" {
 		s.model = DefaultModel
 	}
+	if strings.TrimSpace(s.minutesModel) == "" {
+		s.minutesModel = s.model
+	}
 	s.apply()
 	return s, nil
 }
@@ -110,12 +127,12 @@ func OpenSettings(path string, client *Client, worker *Worker, defaults Snapshot
 func (s *Settings) Snapshot() Snapshot {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return Snapshot{Model: s.model, Correct: s.correct, ASR: s.asr}
+	return Snapshot{Model: s.model, MinutesModel: s.minutesModel, Correct: s.correct, ASR: s.asr}
 }
 
 // Update validates the new state, persists it atomically, then applies it to the
-// client, worker and ASR controller. A failed write leaves the running state unchanged.
-func (s *Settings) Update(model string, correct bool, providers ...string) error {
+// clients, worker and ASR controller. A failed write leaves the running state unchanged.
+func (s *Settings) Update(model, minutesModel string, correct bool, providers ...string) error {
 	model = strings.TrimSpace(model)
 	if model == "" {
 		return fmt.Errorf("%w: 模型不能为空", ErrInvalidSettings)
@@ -125,6 +142,16 @@ func (s *Settings) Update(model string, correct bool, providers ...string) error
 	}
 	if hasControlChars(model) {
 		return fmt.Errorf("%w: 模型名不能包含控制字符", ErrInvalidSettings)
+	}
+	minutesModel = strings.TrimSpace(minutesModel)
+	if minutesModel == "" {
+		return fmt.Errorf("%w: 会议纪要模型不能为空", ErrInvalidSettings)
+	}
+	if utf8.RuneCountInString(minutesModel) > maxModelRunes {
+		return fmt.Errorf("%w: 会议纪要模型名不能超过 %d 个字符", ErrInvalidSettings, maxModelRunes)
+	}
+	if hasControlChars(minutesModel) {
+		return fmt.Errorf("%w: 会议纪要模型名不能包含控制字符", ErrInvalidSettings)
 	}
 	s.mu.RLock()
 	provider := s.asr
@@ -139,16 +166,17 @@ func (s *Settings) Update(model string, correct bool, providers ...string) error
 	if provider == ASRProviderMiMo && controller == nil {
 		return fmt.Errorf("%w: MiMo ASR 未配置", ErrInvalidSettings)
 	}
-	if err := s.write(model, correct, provider); err != nil {
+	if err := s.write(model, minutesModel, correct, provider); err != nil {
 		return err
 	}
 	s.mu.Lock()
 	s.model = model
+	s.minutesModel = minutesModel
 	s.correct = correct
 	s.asr = provider
 	s.mu.Unlock()
 	s.apply()
-	s.logf("Model settings updated: model=%s semantic_correction=%v asr=%s", model, correct, provider)
+	s.logf("Model settings updated: model=%s minutes_model=%s semantic_correction=%v asr=%s", model, minutesModel, correct, provider)
 	return nil
 }
 
@@ -216,12 +244,16 @@ func (s *Settings) ClassifyDay(ctx context.Context, date string) (DayTopicsResul
 func (s *Settings) apply() {
 	s.mu.RLock()
 	model := s.model
+	minutesModel := s.minutesModel
 	correct := s.correct
 	provider := s.asr
 	controller := s.asrController
 	s.mu.RUnlock()
 	if s.client != nil {
 		s.client.SetModel(model)
+	}
+	if s.minutesClient != nil {
+		s.minutesClient.SetModel(minutesModel)
 	}
 	if s.worker != nil {
 		s.worker.SetModel(model)
@@ -234,7 +266,7 @@ func (s *Settings) apply() {
 	}
 }
 
-func (s *Settings) write(model string, correct bool, provider string) error {
+func (s *Settings) write(model, minutesModel string, correct bool, provider string) error {
 	if s.path == "" {
 		return nil
 	}
@@ -242,7 +274,7 @@ func (s *Settings) write(model string, correct bool, provider string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("create settings directory: %w", err)
 	}
-	data, err := json.MarshalIndent(settingsFile{Version: settingsVersion, Model: model, Correct: correct, ASR: provider}, "", "  ")
+	data, err := json.MarshalIndent(settingsFile{Version: settingsVersion, Model: model, MinutesModel: minutesModel, Correct: correct, ASR: provider}, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encode settings: %w", err)
 	}

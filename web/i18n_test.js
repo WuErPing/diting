@@ -102,6 +102,22 @@ test("unified configuration page has localized content and save feedback", () =>
   assert.equal(i18n.t("settings.saved"), "模型与识别设置已保存");
 });
 
+test("settings page configures topic and meeting-minutes models independently", () => {
+  const i18n = createI18n({ storage: null, languages: ["en-US"] });
+  assert.equal(i18n.t("settings.modelLabel"), "Topic analysis model");
+  assert.equal(i18n.t("settings.minutesModelLabel"), "Meeting-minutes model");
+  i18n.setLocale("zh");
+  assert.equal(i18n.t("settings.modelLabel"), "议题分析模型");
+  assert.equal(i18n.t("settings.minutesModelLabel"), "会议纪要模型");
+
+  const html = fs.readFileSync(path.join(__dirname, "settings.html"), "utf8");
+  const script = fs.readFileSync(path.join(__dirname, "settings.js"), "utf8");
+  assert.match(html, /id="settingsModel"/);
+  assert.match(html, /id="settingsMinutesModel"/);
+  assert.match(html, /data-i18n="settings.minutesModelLabel"/);
+  assert.match(script, /minutesModel,/);
+});
+
 test("record deletion explains its effect on the merged transcript", () => {
   const i18n = createI18n({ storage: null, languages: ["en-US"] });
   assert.equal(i18n.t("records.delete"), "Delete");

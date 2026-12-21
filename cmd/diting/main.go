@@ -10,6 +10,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -41,9 +42,11 @@ type config struct {
 	speakerThreshold float64
 	llmURL           string
 	llmAPIKey        string
+	deepSeekAPIKey   string
 	llmModel         string
 	llmCorrect       bool
 	mimoASRURL       string
+	mimoASRAPIKey    string
 	asrProvider      string
 	merge            bool
 	reparagraph      bool
@@ -67,7 +70,7 @@ func main() {
 	flag.StringVar(&cfg.speakerModel, "speaker-model", "", "speaker embedding model (default: <models>/"+engine.SpeakerModelName+")")
 	flag.Float64Var(&cfg.speakerThreshold, "speaker-threshold", 0.65, "cosine threshold for speaker matching")
 	flag.StringVar(&cfg.llmURL, "llm-url", paragraph.DefaultBaseURL, "OpenAI-compatible model API base URL (remote APIs require HTTPS)")
-	flag.StringVar(&cfg.llmAPIKey, "llm-api-key", "", "model API key (default: DITING_LLM_API_KEY, MIMO_API_KEY, or OpenCode Xiaomi credentials)")
+	flag.StringVar(&cfg.llmAPIKey, "llm-api-key", "", "model API key (default: DITING_LLM_API_KEY, provider environment, or saved provider credentials)")
 	flag.StringVar(&cfg.llmModel, "llm-model", paragraph.DefaultModel, "model used to identify meeting topics")
 	flag.BoolVar(&cfg.llmCorrect, "llm-correct", true, "use the model to semantically correct paragraph text")
 	flag.StringVar(&cfg.mimoASRURL, "mimo-asr-url", engine.DefaultMiMoASRBaseURL, "MiMo cloud ASR base URL (independent of -llm-url)")
@@ -81,9 +84,7 @@ func main() {
 	flag.BoolVar(&cfg.exportTestset, "export-testset", false, "export annotated segments as speaker test set and exit")
 	flag.StringVar(&cfg.testsetPath, "testset", "", "test set JSONL path (default: <data>/testset.jsonl)")
 	flag.Parse()
-	if cfg.llmAPIKey == "" {
-		cfg.llmAPIKey = defaultLLMAPIKey()
-	}
+	resolveAPIKeys(&cfg)
 
 	if cfg.speakerModel == "" {
 		cfg.speakerModel = filepath.Join(cfg.models, engine.SpeakerModelName)
@@ -159,19 +160,23 @@ func run(cfg config) error {
 	var worker *paragraph.Worker
 	var recognizer *engine.Engine
 	var client *paragraph.Client
+	var minutesClient *paragraph.Client
 	var settings server.SettingsDirectory
 	if cfg.merge {
 		paragraphStore, err = paragraph.Open(cfg.data)
 		if err != nil {
 			return err
 		}
-		client = paragraph.NewClient(paragraph.ClientConfig{BaseURL: cfg.llmURL, APIKey: cfg.llmAPIKey, Model: cfg.llmModel, OnUsage: onUsage})
+		clientConfig := paragraph.ClientConfig{BaseURL: cfg.llmURL, APIKey: cfg.llmAPIKey, Model: cfg.llmModel, DeepSeekAPIKey: cfg.deepSeekAPIKey, OnUsage: onUsage}
+		client = paragraph.NewClient(clientConfig)
+		minutesClient = paragraph.NewClient(clientConfig)
 		worker = paragraph.NewWorker(paragraph.WorkerOptions{
-			Store:      paragraphStore,
-			Segments:   segmentStore,
-			Grouper:    client,
-			Corrector:  client,
-			Summarizer: client,
+			Store:         paragraphStore,
+			Segments:      segmentStore,
+			Grouper:       client,
+			Corrector:     client,
+			Summarizer:    client,
+			DaySummarizer: minutesClient,
 			Retranscribe: func(ctx context.Context, selected []store.Segment) ([]store.Segment, int, error) {
 				return engine.RetranscribeSegments(ctx, segmentStore, recognizer, selected)
 			},
@@ -190,8 +195,8 @@ func run(cfg config) error {
 	}
 	defer recognizer.Close()
 	if cfg.merge {
-		settings, err = paragraph.OpenSettings(filepath.Join(cfg.data, "settings.json"), client, worker,
-			paragraph.Snapshot{Model: cfg.llmModel, Correct: cfg.llmCorrect, ASR: cfg.asrProvider}, log.Printf, recognizer)
+		settings, err = paragraph.OpenSettings(filepath.Join(cfg.data, "settings.json"), client, minutesClient, worker,
+			paragraph.Snapshot{Model: cfg.llmModel, MinutesModel: cfg.llmModel, Correct: cfg.llmCorrect, ASR: cfg.asrProvider}, log.Printf, recognizer)
 		if err != nil {
 			return err
 		}
@@ -269,7 +274,39 @@ func run(cfg config) error {
 	return nil
 }
 
-func defaultLLMAPIKey() string {
+func resolveAPIKeys(cfg *config) {
+	cfg.mimoASRAPIKey = cfg.llmAPIKey
+	if cfg.mimoASRAPIKey == "" {
+		cfg.mimoASRAPIKey = defaultMiMoAPIKey()
+	}
+	cfg.deepSeekAPIKey = defaultDeepSeekAPIKey()
+	if cfg.llmAPIKey == "" {
+		cfg.llmAPIKey = defaultLLMAPIKey(cfg.llmURL)
+	}
+}
+
+func defaultLLMAPIKey(rawBaseURL string) string {
+	if key := os.Getenv("DITING_LLM_API_KEY"); key != "" {
+		return key
+	}
+	if parsed, err := url.Parse(rawBaseURL); err == nil && strings.EqualFold(parsed.Hostname(), "api.deepseek.com") {
+		return defaultDeepSeekAPIKey()
+	}
+	return defaultMiMoAPIKey()
+}
+
+func defaultDeepSeekAPIKey() string {
+	if key := os.Getenv("DEEPSEEK_API_KEY"); key != "" {
+		return key
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return readPiAPIKey(filepath.Join(home, ".pi", "agent", "auth.json"))
+}
+
+func defaultMiMoAPIKey() string {
 	if key := os.Getenv("DITING_LLM_API_KEY"); key != "" {
 		return key
 	}
@@ -295,6 +332,22 @@ func readAPIKeyFile(path string) string {
 		return ""
 	}
 	return strings.TrimSpace(string(data))
+}
+
+func readPiAPIKey(path string) string {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	var auth struct {
+		DeepSeek struct {
+			Key string `json:"key"`
+		} `json:"deepseek"`
+	}
+	if err := json.Unmarshal(data, &auth); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(auth.DeepSeek.Key)
 }
 
 func readOpenCodeConfigAPIKey(path string) string {
@@ -352,7 +405,7 @@ func engineOptions(cfg config, lex *lexicon.Lexicon, onUsage func(model string, 
 		ASRProvider:      cfg.asrProvider,
 		CloudASR: engine.NewMiMoASR(engine.MiMoASRConfig{
 			BaseURL: cfg.mimoASRURL,
-			APIKey:  cfg.llmAPIKey,
+			APIKey:  cfg.mimoASRAPIKey,
 			OnUsage: onUsage,
 		}),
 	}
@@ -461,7 +514,7 @@ func retranscribe(cfg config) error {
 	if err != nil {
 		return err
 	}
-	client := paragraph.NewClient(paragraph.ClientConfig{BaseURL: cfg.llmURL, APIKey: cfg.llmAPIKey, Model: cfg.llmModel})
+	client := paragraph.NewClient(paragraph.ClientConfig{BaseURL: cfg.llmURL, APIKey: cfg.llmAPIKey, Model: cfg.llmModel, DeepSeekAPIKey: cfg.deepSeekAPIKey})
 	rebuildStats, err := paragraph.Rebuild(context.Background(), paragraphStore, segments, client, paragraphCorrector(cfg, client),
 		cfg.llmModel, paragraph.RunOptions{}, nil, recognizer.CanonicalSpeaker, progressPrinter("Paragraph rebuild"))
 	if err != nil {
@@ -512,7 +565,7 @@ func reparagraph(cfg config) error {
 		}
 	}
 
-	client := paragraph.NewClient(paragraph.ClientConfig{BaseURL: cfg.llmURL, APIKey: cfg.llmAPIKey, Model: cfg.llmModel})
+	client := paragraph.NewClient(paragraph.ClientConfig{BaseURL: cfg.llmURL, APIKey: cfg.llmAPIKey, Model: cfg.llmModel, DeepSeekAPIKey: cfg.deepSeekAPIKey})
 
 	if cfg.recent > 0 && !cfg.dryRun {
 		return fmt.Errorf("-recent 仅用于 -dry-run 预览；要写入请去掉 -recent（全量重建段落）")

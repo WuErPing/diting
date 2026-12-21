@@ -28,7 +28,7 @@ func (f *fakeCorrectionSettings) Snapshot() paragraph.Snapshot {
 	return paragraph.Snapshot{Model: "m", Correct: false}
 }
 
-func (f *fakeCorrectionSettings) Update(string, bool, ...string) error { return nil }
+func (f *fakeCorrectionSettings) Update(string, string, bool, ...string) error { return nil }
 
 func (f *fakeCorrectionSettings) AvailableModels(context.Context) ([]string, error) {
 	return nil, nil

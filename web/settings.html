@@ -37,7 +37,7 @@
         <div>
           <p class="eyebrow">LOCAL CONSOLE</p>
           <h2 id="settingsPageTitle" data-i18n="settings.pageTitle">Configuration</h2>
-          <p class="records-intro" data-i18n="settings.intro">Manage speech recognition, paragraph models, and replacement rules.</p>
+          <p class="records-intro" data-i18n="settings.intro">Manage speech recognition, topic and meeting-minutes models, and replacement rules.</p>
         </div>
         <div class="records-actions">
           <a class="text-button" href="/" data-i18n="records.back">Back home</a>
@@ -58,14 +58,18 @@
             </label>
             <p class="dialog-hint" id="settingsASRHint" data-i18n="settings.asrLocalHint">VAD segmentation and interim text are always processed locally. Choose how final recognition runs after each sentence.</p>
             <label class="field">
-              <span data-i18n="settings.modelLabel">Paragraph model</span>
+              <span data-i18n="settings.modelLabel">Topic analysis model</span>
               <select id="settingsModel"></select>
+            </label>
+            <label class="field">
+              <span data-i18n="settings.minutesModelLabel">Meeting-minutes model</span>
+              <select id="settingsMinutesModel"></select>
             </label>
             <label class="field field-check">
               <input id="settingsCorrect" type="checkbox">
               <span data-i18n="settings.correctLabel">Enable semantic correction</span>
             </label>
-            <p class="dialog-hint" data-i18n="settings.hint">Changing the model or pausing correction only affects new paragraphs. History remains unchanged.</p>
+            <p class="dialog-hint" data-i18n="settings.hint">Model changes apply to new topic analysis and meeting minutes. Pausing correction only affects new paragraphs. History remains unchanged.</p>
             <p class="dialog-error" id="settingsError" role="alert" hidden></p>
             <p class="settings-success" id="settingsSaved" role="status" data-i18n="settings.saved" hidden>Model and recognition settings saved</p>
             <div class="dialog-actions">

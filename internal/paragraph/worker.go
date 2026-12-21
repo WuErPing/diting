@@ -39,18 +39,19 @@ type Summarizer interface {
 }
 
 type WorkerOptions struct {
-	Store        *Store
-	Segments     SegmentSource
-	Grouper      Grouper
-	Corrector    Corrector
-	Retranscribe RetranscribeFunc
-	Summarizer   Summarizer
-	Model        string
-	MaxSegments  int
-	MaxChars     int
-	MaxSilence   time.Duration
-	Clock        Clock
-	Logf         func(format string, args ...any)
+	Store         *Store
+	Segments      SegmentSource
+	Grouper       Grouper
+	Corrector     Corrector
+	Retranscribe  RetranscribeFunc
+	Summarizer    Summarizer
+	DaySummarizer Summarizer
+	Model         string
+	MaxSegments   int
+	MaxChars      int
+	MaxSilence    time.Duration
+	Clock         Clock
+	Logf          func(format string, args ...any)
 }
 
 type Worker struct {

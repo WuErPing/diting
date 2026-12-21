@@ -542,6 +542,76 @@ func TestClientModels(t *testing.T) {
 	}
 }
 
+func TestClientModelsAddsDeepSeekToExistingModels(t *testing.T) {
+	local := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"data":[{"id":"qwen/qwen4-35b-a3b"},{"id":"local-other"}]}`))
+	}))
+	defer local.Close()
+	deepSeek := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer deepseek-secret" {
+			t.Errorf("Authorization header = %q", r.Header.Get("Authorization"))
+		}
+		_, _ = w.Write([]byte(`{"data":[{"id":"deepseek-flash"},{"id":"deepseek-v4-pro"}]}`))
+	}))
+	defer deepSeek.Close()
+
+	client := NewClient(ClientConfig{
+		BaseURL: local.URL, DeepSeekBaseURL: deepSeek.URL, DeepSeekAPIKey: "deepseek-secret",
+	})
+	models, err := client.Models(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"qwen/qwen4-35b-a3b", "local-other", "deepseek-flash"}
+	if len(models) != len(want) {
+		t.Fatalf("models = %v", models)
+	}
+	for i := range want {
+		if models[i] != want[i] {
+			t.Fatalf("models = %v", models)
+		}
+	}
+}
+
+func TestClientRoutesDeepSeekToItsOwnEndpoint(t *testing.T) {
+	localCalls := 0
+	local := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		localCalls++
+		_, _ = w.Write([]byte(chatCompletion("local response", "stop")))
+	}))
+	defer local.Close()
+	deepSeekCalls := 0
+	deepSeek := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		deepSeekCalls++
+		if r.URL.Path != "/chat/completions" {
+			t.Errorf("path = %s", r.URL.Path)
+		}
+		if r.Header.Get("Authorization") != "Bearer deepseek-secret" {
+			t.Errorf("Authorization header = %q", r.Header.Get("Authorization"))
+		}
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		if body["model"] != DeepSeekModel {
+			t.Errorf("model = %v", body["model"])
+		}
+		_, _ = w.Write([]byte(chatCompletion("DeepSeek response", "stop")))
+	}))
+	defer deepSeek.Close()
+
+	client := NewClient(ClientConfig{
+		BaseURL: local.URL, Model: DeepSeekModel, DeepSeekBaseURL: deepSeek.URL, DeepSeekAPIKey: "deepseek-secret",
+	})
+	summary, err := client.Summarize(context.Background(), "测试 DeepSeek 路由。")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summary != "DeepSeek response" || deepSeekCalls != 1 || localCalls != 0 {
+		t.Fatalf("summary = %q, DeepSeek calls = %d, local calls = %d", summary, deepSeekCalls, localCalls)
+	}
+}
+
 func TestClientCorrectSendsExpectedRequest(t *testing.T) {
 	var raw []byte
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

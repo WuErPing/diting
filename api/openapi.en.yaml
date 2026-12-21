@@ -260,7 +260,7 @@ paths:
       summary: Read current settings
       responses:
         '200':
-          description: Paragraph model, semantic correction, and ASR selection
+          description: Topic model, independent meeting-minutes model, semantic correction, and ASR selection
           content:
             application/json:
               schema:
@@ -747,6 +747,9 @@ components:
       properties:
         model:
           type: string
+        minutesModel:
+          type: string
+          description: Independent model for daily meeting minutes; omitted updates preserve the current value
         correct:
           type: boolean
         asr:

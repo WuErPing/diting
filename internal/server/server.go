@@ -42,7 +42,7 @@ type SpeakerDirectory interface {
 
 type SettingsDirectory interface {
 	Snapshot() paragraph.Snapshot
-	Update(model string, correct bool, providers ...string) error
+	Update(model, minutesModel string, correct bool, providers ...string) error
 	AvailableModels(ctx context.Context) ([]string, error)
 	CorrectRecent(ctx context.Context, limit int) (paragraph.CorrectionResult, error)
 	CorrectParagraph(ctx context.Context, id string) (paragraph.CorrectionResult, error)

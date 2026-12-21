@@ -746,6 +746,9 @@ components:
       properties:
         model:
           type: string
+        minutesModel:
+          type: string
+          description: 按天会议纪要使用的独立模型；更新时省略则保留当前值
         correct:
           type: boolean
         asr:

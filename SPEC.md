@@ -20,7 +20,7 @@
 - 小米 `mimo-v2.5-asr`：可选的最终分段识别，通过 Token Plan OpenAI 兼容 `/chat/completions` 上传 Base64 WAV（`input_audio`），失败时回退本地 SenseVoice；默认关闭。
 - Go 标准库 `net/http`、`embed`：本地 API、SSE 和内嵌静态控制台。
 - 原生 HTML/CSS/JavaScript，无前端构建步骤和外部 CDN。
-- OpenAI 兼容模型 API：默认本机 LM Studio `http://localhost:1234/v1` 与 `qwen/qwen4-35b-a3b`，支持 API Key、远程 HTTPS 和本机 LM Studio，用于会议议题边界、价值判断与语义修正；不可用时降级为按说话人拼接并暂不生成新主题。MiMo 云端 ASR 使用独立的 `-mimo-asr-url`，默认 `https://token-plan-cn.xiaomimimo.com/v1`。
+- OpenAI 兼容模型 API：默认本机 LM Studio `http://localhost:1234/v1` 与 `qwen/qwen4-35b-a3b`，同时追加可选的 `deepseek-flash`（DeepSeek V4.1 Flash）并按模型路由到 `https://api.deepseek.com`；支持 API Key、远程 HTTPS 和本机 LM Studio，用于会议议题边界、价值判断与语义修正；不可用时降级为按说话人拼接并暂不生成新主题。MiMo 云端 ASR 使用独立的 `-mimo-asr-url`，默认 `https://token-plan-cn.xiaomimimo.com/v1`。
 - macOS 自带 `/usr/bin/afconvert`：把 WAV 编码为 AAC-LC 32 kbps 单声道 M4A，并在重转写时把 M4A 解码为 16 kHz WAV；不可用时退回 WAV。
 
 ### Commands
@@ -78,8 +78,8 @@ func (e *Engine) Start(ctx context.Context) error {
 - `DELETE /api/days/{date}?dryRun=1`：校验 `YYYY-MM-DD` 与同源请求；`dryRun` 时只返回影响面预览。真实删除前把当天转写快照写入 `data/backups/`，随后删除当天转写及相交段落，把 `audio/YYYYMMDD` 移到废纸篓；返回删除计数、废纸篓路径、快照路径，并广播 SSE `archive`。
 - `POST /api/days/{date}/minutes`：读取本地日期属于当天的全部非空、非纯语气词转写，附带时间和说话人显示名，用当前段落模型生成 Markdown 会议纪要；相邻转写静音达到 30 分钟时分别生成，声纹人群拆分则要求至少 4 条带标签发言、至少 2 条新声纹且与原人群无交集，避免普通轮流发言误拆。多场会议分别调用模型，正文带各自时段并以 `---` 分隔；返回日期、实际参与总结的转写段数和 Markdown 正文，不改写原始转写或派生段落。日历选择日期后可生成、重新生成、预览并下载 `.md` 文件。
 - `POST /api/days/{date}/topics`：用当前段落模型重建本地开始时间属于当天的全部派生段落和主题分类；其他日期保持不变，原始转写不改写，返回日期、转写数、run、模型切分、单句、降级和段落计数。日历选择日期后通过“主题分类”触发，并刷新当天文稿与主题索引。
-- `GET /api/settings`：返回当前段落模型、语义修正开关与 ASR 选择；`PUT /api/settings` 接收 `{"model":"qwen/qwen4-35b-a3b","correct":false,"asr":"local|mimo"}` 并原子持久化，实时应用后续识别与段落处理。
-- `GET /api/models`：返回当前 OpenAI 兼容端点的模型 ID 列表。
+- `GET /api/settings`：返回当前议题分析模型、独立会议纪要模型、语义修正开关与 ASR 选择；`PUT /api/settings` 接收 `{"model":"qwen/qwen4-35b-a3b","minutesModel":"deepseek-flash","correct":false,"asr":"local|mimo"}` 并原子持久化，实时应用后续识别、议题处理与按天纪要。旧请求省略 `minutesModel` 时保留当前纪要模型。
+- `GET /api/models`：返回主 OpenAI 兼容端点的模型 ID 列表，并在 DeepSeek 凭证可用时追加 `deepseek-flash`。
 - `GET /api/speakers`：返回说话人稳定标签、显示名、计数与更新时间。
 - `GET /api/speakers/samples`：按注册表顺序返回每个稳定声纹标签最近一条具有非空转写的样板句子及录音元信息；没有可用样板时省略 `sample`，空白转写与未登记标签不作为样板。
 - `PATCH /api/speakers/{label}`，`{"alias":"章总"}`：设置显示名，空串清除；别名最长 32 字，不得与已有别名或稳定标签重名。
@@ -106,7 +106,7 @@ func (e *Engine) Start(ctx context.Context) error {
 
 - Always：只绑定回环地址；限制 HTTP 请求体和分页大小；数据目录权限 0700、文件 0600；动态文本用 `textContent` 渲染，Markdown 预览先转义文本再插入固定标签；验证 Origin/Host；设置 CSP 等安全头。
 - Always：所有新增、修改、删除接口都要求同源；按天删除是破坏性操作，页面必须先二次确认；音频与转写只落在 `data/` 和废纸篓目录。
-- Always：本机 LLM 地址允许回环 HTTP，远程 LLM 必须使用 HTTPS；API Key 只从命令行、环境变量、`~/code/keys/xiaomi` 或用户已有的 OpenCode MiMo 凭证读取，不写入设置文件、页面或日志；段落层只读写 `data/` 下的派生文件；运行 `gofmt`、`go vet`、构建和真实推理验证；不记录完整转写文本到日志。
+- Always：本机 LLM 地址允许回环 HTTP，远程 LLM 必须使用 HTTPS；API Key 只从命令行、环境变量、`~/code/keys/xiaomi`、用户已有的 pi DeepSeek 凭证或 OpenCode MiMo 凭证读取，不写入设置文件、页面或日志；DeepSeek 议题模型与 MiMo ASR 分别解析对应服务凭证；段落层只读写 `data/` 下的派生文件；运行 `gofmt`、`go vet`、构建和真实推理验证；不记录完整转写文本到日志。
 - Always：ASR 默认 `local`；只有用户在设置中明确选择 `mimo` 或传入 `-asr=mimo`，才把当前最终 WAV 分段上传到已配置的 MiMo 端点，并在界面持续显示云端上传提示。云端失败时回退本地识别，不丢弃录音或已有文本。
 - Ask first：开放局域网访问、增加鉴权、接入用户未明确配置的其他云 ASR、把转写文本发送到用户未明确配置的其他外部服务、定时自动清理历史。
 - Never：在默认本地模式上传音频；提交模型、录音、转写和秘密；提供任意文件读取；在音频回调中执行阻塞操作。议题分析和语义修正仅把必要转写文本发送到当前配置的模型 API。
@@ -144,7 +144,7 @@ Success criteria: after startup, listening can be started and stopped from `http
 - Xiaomi `mimo-v2.5-asr`: optional final-segment recognition via the Token Plan OpenAI-compatible `/chat/completions` endpoint, uploading Base64 WAV (`input_audio`), falling back to local SenseVoice on failure; disabled by default.
 - Go standard library `net/http`, `embed`: local API, SSE, and embedded static console.
 - Native HTML/CSS/JavaScript, no frontend build step or external CDN.
-- OpenAI-compatible model API: default local LM Studio `http://localhost:1234/v1` with `qwen/qwen4-35b-a3b`; supports API keys, remote HTTPS, and local LM Studio; used for meeting topic boundaries, value judgments, and semantic correction; degrades to single-speaker concatenation without new topics when unavailable. MiMo cloud ASR uses the independent `-mimo-asr-url`, defaulting to `https://token-plan-cn.xiaomimimo.com/v1`.
+- OpenAI-compatible model API: default local LM Studio `http://localhost:1234/v1` with `qwen/qwen4-35b-a3b`, plus optional `deepseek-flash` (DeepSeek V4.1 Flash) routed to `https://api.deepseek.com`; supports API keys, remote HTTPS, and local LM Studio; used for meeting topic boundaries, value judgments, and semantic correction; degrades to single-speaker concatenation without new topics when unavailable. MiMo cloud ASR uses the independent `-mimo-asr-url`, defaulting to `https://token-plan-cn.xiaomimimo.com/v1`.
 - macOS built-in `/usr/bin/afconvert`: encodes WAV to AAC-LC 32 kbps mono M4A and decodes M4A back to 16 kHz WAV during retranscription; falls back to WAV when unavailable.
 
 ### Commands
@@ -202,8 +202,8 @@ Unit tests cover the speaker registry (including aliases and voiceprint update r
 - `DELETE /api/days/{date}?dryRun=1`: validates `YYYY-MM-DD` and same-origin requests; with `dryRun` it only returns an impact preview. Before a real deletion, the day's transcript snapshot is written to `data/backups/`, then the day's transcripts and intersecting paragraphs are deleted and `audio/YYYYMMDD` is moved to the Trash; returns deletion counts, Trash path, snapshot path, and broadcasts SSE `archive`.
 - `POST /api/days/{date}/minutes`: reads all non-empty transcripts whose local date falls on that day, with timestamps and speaker display names, and generates Markdown meeting minutes with the current paragraph model. Silence of at least 30 minutes always splits meetings; a voiceprint-group split additionally requires at least 4 labeled turns, at least 2 new voiceprints, and no overlap with the previous group so ordinary speaker turns do not split. Each meeting is summarized separately with its time range and divided by `---`. Returns the date, transcript segment count, and Markdown body without rewriting original transcripts or derived paragraphs. After selecting a date in the calendar, minutes can be generated, regenerated, previewed, and downloaded as `.md`.
 - `POST /api/days/{date}/topics`: rebuilds all derived paragraphs and topic classifications whose local start date falls on that day with the current paragraph model; other dates remain unchanged and original transcripts are not rewritten; returns the date, transcript count, run, model-split, single-sentence, degraded, and paragraph counts. Selecting a calendar date exposes “Classify topics”, which refreshes that day's transcript and topic index.
-- `GET /api/settings`: returns the current paragraph model, semantic correction toggle, and ASR selection; `PUT /api/settings` accepts `{"model":"qwen/qwen4-35b-a3b","correct":false,"asr":"local|mimo"}`, persists atomically, and applies to subsequent recognition and paragraph processing in real time.
-- `GET /api/models`: returns the model ID list of the current OpenAI-compatible endpoint.
+- `GET /api/settings`: returns the current topic model, independent meeting-minutes model, semantic correction toggle, and ASR selection; `PUT /api/settings` accepts `{"model":"qwen/qwen4-35b-a3b","minutesModel":"deepseek-flash","correct":false,"asr":"local|mimo"}`, persists atomically, and applies to subsequent recognition, topic processing, and daily minutes. Legacy requests that omit `minutesModel` preserve the current minutes model.
+- `GET /api/models`: returns model IDs from the primary OpenAI-compatible endpoint and appends `deepseek-flash` when DeepSeek credentials are available.
 - `GET /api/speakers`: returns speaker stable labels, display names, counts, and update times.
 - `GET /api/speakers/samples`: returns, in registry order, the most recent sample sentence with a non-empty transcript for each stable voiceprint label plus recording metadata; `sample` is omitted when no sample is available, and blank transcripts and unregistered labels are not used as samples.
 - `PATCH /api/speakers/{label}`, `{"alias":"章总"}`: sets the display name, empty string clears it; aliases are at most 32 characters and must not duplicate existing aliases or stable labels.
@@ -230,7 +230,7 @@ Unit tests cover the speaker registry (including aliases and voiceprint update r
 
 - Always: bind only to loopback addresses; limit HTTP request body and pagination sizes; data directory permissions 0700, files 0600; render dynamic text with `textContent`, and escape text before inserting fixed tags in Markdown previews; validate Origin/Host; set CSP and other security headers.
 - Always: all create, update, and delete endpoints require same-origin requests; daily deletion is destructive and the page must confirm twice first; audio and transcripts land only in `data/` and the Trash directory.
-- Always: local LLM addresses may use loopback HTTP, remote LLMs must use HTTPS; API keys are read only from the command line, environment variables, `~/code/keys/xiaomi`, or the user's existing OpenCode MiMo credentials, and are never written to settings files, pages, or logs; the paragraph layer reads and writes only derived files under `data/`; run `gofmt`, `go vet`, builds, and real-inference verification; never log full transcript text.
+- Always: local LLM addresses may use loopback HTTP, remote LLMs must use HTTPS; API keys are read only from the command line, environment variables, `~/code/keys/xiaomi`, the user's existing pi DeepSeek credential, or OpenCode MiMo credentials, and are never written to settings files, pages, or logs; DeepSeek topic-model and MiMo ASR credentials are resolved separately; the paragraph layer reads and writes only derived files under `data/`; run `gofmt`, `go vet`, builds, and real-inference verification; never log full transcript text.
 - Always: ASR defaults to `local`; only when the user explicitly selects `mimo` in settings or passes `-asr=mimo` are final WAV segments uploaded to the configured MiMo endpoint, with a persistent cloud-upload notice in the interface. On cloud failure, fall back to local recognition without dropping recordings or existing text.
 - Ask first: opening LAN access, adding authentication, integrating other cloud ASR services the user has not explicitly configured, sending transcript text to other external services the user has not explicitly configured, scheduled automatic history cleanup.
 - Never: upload audio in the default local mode; commit models, recordings, transcripts, or secrets; provide arbitrary file reads; perform blocking operations in audio callbacks. Topic analysis and semantic correction send only the necessary transcript text to the currently configured model API.

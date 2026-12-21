@@ -19,11 +19,12 @@ func (s *Server) handleSettings(w http.ResponseWriter, _ *http.Request) {
 	}
 	snapshot := s.settings.Snapshot()
 	writeJSON(w, http.StatusOK, struct {
-		Available bool   `json:"available"`
-		Model     string `json:"model"`
-		Correct   bool   `json:"correct"`
-		ASR       string `json:"asr"`
-	}{Available: true, Model: snapshot.Model, Correct: snapshot.Correct, ASR: snapshot.ASR})
+		Available    bool   `json:"available"`
+		Model        string `json:"model"`
+		MinutesModel string `json:"minutesModel"`
+		Correct      bool   `json:"correct"`
+		ASR          string `json:"asr"`
+	}{Available: true, Model: snapshot.Model, MinutesModel: snapshot.MinutesModel, Correct: snapshot.Correct, ASR: snapshot.ASR})
 }
 
 func (s *Server) handleSettingsUpdate(w http.ResponseWriter, r *http.Request) {
@@ -37,9 +38,10 @@ func (s *Server) handleSettingsUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4096)
 	var input struct {
-		Model   string `json:"model"`
-		Correct bool   `json:"correct"`
-		ASR     string `json:"asr"`
+		Model        string `json:"model"`
+		MinutesModel string `json:"minutesModel"`
+		Correct      bool   `json:"correct"`
+		ASR          string `json:"asr"`
 	}
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
@@ -55,10 +57,14 @@ func (s *Server) handleSettingsUpdate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "SETTINGS_UNAVAILABLE", "段落合并未启用")
 		return
 	}
-	if input.ASR == "" {
-		input.ASR = s.settings.Snapshot().ASR
+	snapshot := s.settings.Snapshot()
+	if input.MinutesModel == "" {
+		input.MinutesModel = snapshot.MinutesModel
 	}
-	if err := s.settings.Update(input.Model, input.Correct, input.ASR); err != nil {
+	if input.ASR == "" {
+		input.ASR = snapshot.ASR
+	}
+	if err := s.settings.Update(input.Model, input.MinutesModel, input.Correct, input.ASR); err != nil {
 		if errors.Is(err, paragraph.ErrInvalidSettings) {
 			writeError(w, http.StatusBadRequest, "INVALID_SETTINGS", err.Error())
 			return
@@ -66,13 +72,14 @@ func (s *Server) handleSettingsUpdate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "SETTINGS_SAVE_FAILED", "保存设置失败")
 		return
 	}
-	snapshot := s.settings.Snapshot()
+	snapshot = s.settings.Snapshot()
 	writeJSON(w, http.StatusOK, struct {
-		Available bool   `json:"available"`
-		Model     string `json:"model"`
-		Correct   bool   `json:"correct"`
-		ASR       string `json:"asr"`
-	}{Available: true, Model: snapshot.Model, Correct: snapshot.Correct, ASR: snapshot.ASR})
+		Available    bool   `json:"available"`
+		Model        string `json:"model"`
+		MinutesModel string `json:"minutesModel"`
+		Correct      bool   `json:"correct"`
+		ASR          string `json:"asr"`
+	}{Available: true, Model: snapshot.Model, MinutesModel: snapshot.MinutesModel, Correct: snapshot.Correct, ASR: snapshot.ASR})
 }
 
 func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {

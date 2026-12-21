@@ -35,6 +35,9 @@ const (
 func (w *Worker) SummarizeDay(ctx context.Context, date string) (DayMinutesResult, error) {
 	result := DayMinutesResult{Date: date}
 	summarizer, ok := w.opts.Summarizer.(daySummarizer)
+	if w.opts.DaySummarizer != nil {
+		summarizer, ok = w.opts.DaySummarizer.(daySummarizer)
+	}
 	if !ok || w.opts.Segments == nil {
 		return result, ErrDaySummaryUnavailable
 	}

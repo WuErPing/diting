@@ -51,8 +51,8 @@ go build -o bin/diting ./cmd/diting
 -verify-wav FILE        用 WAV 验证真实模型识别后退出
 -retranscribe           用当前模型全量重跑历史记录后退出
 -llm-url http://localhost:1234/v1  OpenAI 兼容模型 API；默认本机 LM Studio，远程地址必须用 HTTPS
--llm-api-key KEY        模型 API 凭证；默认读取环境变量、~/code/keys/xiaomi 或 OpenCode 的 MiMo 凭证
--llm-model qwen/qwen4-35b-a3b  会议议题切分模型
+-llm-api-key KEY        主模型端点凭证；默认读取环境变量或 OpenCode 中已有的对应服务凭证
+-llm-model qwen/qwen4-35b-a3b  默认会议议题切分模型；配置页也可选择新增的 deepseek-flash
 -llm-correct=true       使用模型修正派生段落；原始逐句转写不变
 -mimo-asr-url https://token-plan-cn.xiaomimimo.com/v1  MiMo 云端 ASR 端点，独立于 -llm-url
 -asr local              最终语音识别：local 或 mimo（mimo-v2.5-asr）
@@ -70,7 +70,8 @@ go build -o bin/diting ./cmd/diting
 DITING_AUDIO_FORMAT=wav|m4a   强制新录音格式，默认有 afconvert 时用 m4a
 DITING_TRASH_DIR=DIR          按天删除时使用的废纸篓目录，默认 ~/.Trash
 DITING_LLM_API_KEY=KEY        模型 API 凭证，优先级最高
-MIMO_API_KEY=KEY              小米模型 API 凭证，优先级次之
+DEEPSEEK_API_KEY=KEY          新增 DeepSeek 模型的 API 凭证
+MIMO_API_KEY=KEY              小米模型 API 凭证，用于非 DeepSeek 议题端点及 MiMo ASR
 DITING_LOG_LEVEL=LEVEL        日志级别：debug、info、warn、error，默认 info
 ```
 
@@ -78,9 +79,11 @@ DITING_LOG_LEVEL=LEVEL        日志级别：debug、info、warn、error，默�
 
 最终识别默认使用本地 SenseVoice。配置页可选择 `mimo-v2.5-asr`，将该段 WAV 上传到 Token Plan 端点生成最终文本；云端失败时自动回退本地识别。本地模式会对部分中文短句保守比对两个独立流式模型的结果，以减少漏字，同时尽量保留精校标点。
 
-议题分析默认调用本机 LM Studio 端点 `http://localhost:1234/v1`，模型为 `qwen/qwen4-35b-a3b`。未显式传入 `-llm-api-key` 时，依次读取 `DITING_LLM_API_KEY`、`MIMO_API_KEY`、`~/code/keys/xiaomi`、`~/.config/opencode/opencode.json` 的 `provider.mimo.apiKey` 和旧版 `~/.local/share/opencode/auth.json` 中已有的 Xiaomi 凭证。凭证只用于请求头，不写入 `data/settings.json`、页面或日志。
+议题分析默认调用本机 LM Studio 端点 `http://localhost:1234/v1`，模型为 `qwen/qwen4-35b-a3b`。配置页的模型列表保留本机端点返回的全部模型，并追加 `deepseek-flash`（DeepSeek V4.1 Flash）；选择 DeepSeek 后，请求自动路由到 `https://api.deepseek.com`，切换回本机模型后仍使用原端点。主端点未显式传入 `-llm-api-key` 时，依次读取 `DITING_LLM_API_KEY`、`MIMO_API_KEY`、`~/code/keys/xiaomi`、`~/.config/opencode/opencode.json` 的 `provider.mimo.apiKey` 和旧版 `~/.local/share/opencode/auth.json` 中已有的 Xiaomi 凭证；附加 DeepSeek 模型独立读取 `DEEPSEEK_API_KEY` 和 `~/.pi/agent/auth.json` 中已有的 DeepSeek 凭证。MiMo ASR 独立使用上述 Xiaomi 凭证链，不复用自动读取的 DeepSeek 凭证。凭证只用于请求头，不写入 `data/settings.json`、页面或日志。
 
-启动时只做一次文本模型健康检查，不可达不会阻止启动。远程模型必须使用 HTTPS；如需从默认的本机 LM Studio 切回 Token Plan：
+配置页将议题分析模型与会议纪要模型分开保存；两者共用可选模型列表，但按天纪要使用独立客户端，段落摘要仍使用议题分析模型。旧版 `settings.json` 没有 `minutesModel` 时自动沿用原模型。
+
+启动时只做一次文本模型健康检查，不可达不会阻止启动。远程模型必须使用 HTTPS；如需切换到 Token Plan：
 
 ```bash
 ./bin/diting -llm-url https://token-plan-cn.xiaomimimo.com/v1 -llm-model mimo-v2.6-flash
@@ -88,7 +91,7 @@ DITING_LOG_LEVEL=LEVEL        日志级别：debug、info、warn、error，默�
 
 本机模型无需 API Key。模型不可用时，段落功能自动降级为整段拼接，后续可自动重试。
 
-默认语音识别和存储都在本机，不上传音频。只有明确选择 MiMo ASR 后才上传最终 WAV 分段（MiMo ASR 走独立的 `-mimo-asr-url`，不受 `-llm-url` 影响）；议题分析和语义修正会把必要的转写文本发送到所配置的模型 API，默认本机 LM Studio 时文本不离开本机。
+默认语音识别和存储都在本机，不上传音频。只有明确选择 MiMo ASR 后才上传最终 WAV 分段（MiMo ASR 走独立的 `-mimo-asr-url`，不受 `-llm-url` 影响）；议题分析和语义修正会把必要的转写文本发送到所选模型的 API，默认本机 LM Studio 不离开本机，选择 DeepSeek 时发送到 DeepSeek。
 
 ### Web 控制台
 
@@ -296,9 +299,9 @@ DELETE /api/days/{date}      删除某天转写，并把 audio/YYYYMMDD 移到�
 POST /api/days/{date}/minutes 生成并保存当天 Markdown 会议纪要
 GET /api/days/{date}/minutes  读取已保存的当天会议纪要
 POST /api/days/{date}/topics  用当前模型重建当天的派生段落与主题分类
-GET /api/settings            当前段落模型、语义修正与 ASR 选择
-PUT /api/settings            {"model":"qwen/qwen4-35b-a3b","correct":false,"asr":"local|mimo"}
-GET /api/models              当前 OpenAI 兼容端点的模型列表
+GET /api/settings            当前议题模型、独立会议纪要模型、语义修正与 ASR 选择
+PUT /api/settings            {"model":"qwen/qwen4-35b-a3b","minutesModel":"deepseek-flash","correct":false,"asr":"local|mimo"}
+GET /api/models              主 OpenAI 兼容端点的模型列表，并追加可用的 deepseek-flash
 GET /api/speakers            说话人稳定标签、显示名与计数
 PATCH /api/speakers/{label}  {"alias":"章总"}；空串清除别名
 PUT /api/speakers/{label}/merge  {"target":"说话人1"}；空串取消合并
@@ -393,8 +396,8 @@ Press `Ctrl+C` to stop the service. The program closes the microphone, flushes t
 -verify-wav FILE        Verify real model recognition with a WAV file, then exit
 -retranscribe           Re-run all history with the current model, then exit
 -llm-url http://localhost:1234/v1  OpenAI-compatible model API; defaults to local LM Studio; remote addresses must use HTTPS
--llm-api-key KEY        Model API credential; by default read from environment variables, ~/code/keys/xiaomi, or OpenCode's MiMo credentials
--llm-model qwen/qwen4-35b-a3b  Meeting topic splitting model
+-llm-api-key KEY        Primary model endpoint credential; by default read from environment variables or existing OpenCode provider credentials
+-llm-model qwen/qwen4-35b-a3b  Default meeting topic model; the settings page also offers the added deepseek-flash model
 -llm-correct=true       Use the model to correct derived paragraphs; original per-utterance transcripts stay unchanged
 -mimo-asr-url https://token-plan-cn.xiaomimimo.com/v1  MiMo cloud ASR endpoint, independent of -llm-url
 -asr local              Final speech recognition: local or mimo (mimo-v2.5-asr)
@@ -412,7 +415,8 @@ Press `Ctrl+C` to stop the service. The program closes the microphone, flushes t
 DITING_AUDIO_FORMAT=wav|m4a   Force the format of new recordings; defaults to m4a when afconvert is available
 DITING_TRASH_DIR=DIR          Trash directory used for daily deletion, default ~/.Trash
 DITING_LLM_API_KEY=KEY        Model API credential, highest priority
-MIMO_API_KEY=KEY              Xiaomi model API credential, second priority
+DEEPSEEK_API_KEY=KEY          API credential for the additional DeepSeek model
+MIMO_API_KEY=KEY              Xiaomi model API credential for non-DeepSeek topic endpoints and MiMo ASR
 DITING_LOG_LEVEL=LEVEL        Log level: debug, info, warn, error; default info
 ```
 
@@ -420,9 +424,11 @@ DITING_LOG_LEVEL=LEVEL        Log level: debug, info, warn, error; default info
 
 Final recognition uses local SenseVoice by default. The settings page can select `mimo-v2.5-asr`, which uploads the segment's WAV to the Token Plan endpoint to produce the final text; on cloud failure it automatically falls back to local recognition. In local mode, some short Chinese utterances are conservatively cross-checked against two independent streaming models to reduce dropped characters while preserving refined punctuation as much as possible.
 
-Topic analysis calls the local LM Studio endpoint `http://localhost:1234/v1` with model `qwen/qwen4-35b-a3b` by default. When `-llm-api-key` is not passed explicitly, credentials are read in order from `DITING_LLM_API_KEY`, `MIMO_API_KEY`, `~/code/keys/xiaomi`, `provider.mimo.apiKey` in `~/.config/opencode/opencode.json`, and existing Xiaomi credentials in the legacy `~/.local/share/opencode/auth.json`. Credentials are used only in request headers and are never written to `data/settings.json`, pages, or logs.
+Topic analysis calls the local LM Studio endpoint `http://localhost:1234/v1` with model `qwen/qwen4-35b-a3b` by default. The settings page retains every model returned by the local endpoint and adds `deepseek-flash` (DeepSeek V4.1 Flash); selecting DeepSeek routes requests to `https://api.deepseek.com`, while switching back to a local model uses the original endpoint. When `-llm-api-key` is not passed explicitly, the primary endpoint reads `DITING_LLM_API_KEY`, `MIMO_API_KEY`, `~/code/keys/xiaomi`, `provider.mimo.apiKey` in `~/.config/opencode/opencode.json`, and existing Xiaomi credentials in the legacy `~/.local/share/opencode/auth.json`. The additional DeepSeek model independently reads `DEEPSEEK_API_KEY` and the existing DeepSeek credential in `~/.pi/agent/auth.json`. MiMo ASR independently uses this Xiaomi credential chain and does not reuse an automatically loaded DeepSeek credential. Credentials are used only in request headers and are never written to `data/settings.json`, pages, or logs.
 
-A single text-model health check runs at startup; an unreachable model does not block startup. Remote models must use HTTPS; to switch from the default local LM Studio back to Token Plan:
+The settings page saves topic-analysis and meeting-minutes models independently. Both selectors share the available model list, but daily minutes use a dedicated client while paragraph summaries keep using the topic-analysis model. A legacy `settings.json` without `minutesModel` automatically inherits the original model.
+
+A single text-model health check runs at startup; an unreachable model does not block startup. Remote models must use HTTPS; to switch to Token Plan:
 
 ```bash
 ./bin/diting -llm-url https://token-plan-cn.xiaomimimo.com/v1 -llm-model mimo-v2.6-flash
@@ -430,7 +436,7 @@ A single text-model health check runs at startup; an unreachable model does not 
 
 Local models need no API key. When the model is unavailable, paragraph features automatically degrade to whole-run concatenation and can retry later.
 
-By default, recognition and storage stay local and no audio is uploaded. Final WAV segments are uploaded only after MiMo ASR is explicitly selected (MiMo ASR uses the independent `-mimo-asr-url`, unaffected by `-llm-url`); topic analysis and semantic correction send the necessary transcript text to the configured model API, which is local LM Studio by default, so text never leaves the machine.
+By default, recognition and storage stay local and no audio is uploaded. Final WAV segments are uploaded only after MiMo ASR is explicitly selected (MiMo ASR uses the independent `-mimo-asr-url`, unaffected by `-llm-url`); topic analysis and semantic correction send the necessary transcript text to the selected model API, which is local LM Studio by default or DeepSeek when that model is selected.
 
 ### Web Console
 
@@ -638,9 +644,9 @@ DELETE /api/days/{date}      Delete a day's transcripts and move audio/YYYYMMDD 
 POST /api/days/{date}/minutes Generate and save the day's Markdown meeting minutes
 GET /api/days/{date}/minutes  Read the day's saved meeting minutes
 POST /api/days/{date}/topics  Rebuild the day's derived paragraphs and topic classifications with the current model
-GET /api/settings            Current paragraph model, semantic correction, and ASR selection
-PUT /api/settings            {"model":"qwen/qwen4-35b-a3b","correct":false,"asr":"local|mimo"}
-GET /api/models              Model list of the current OpenAI-compatible endpoint
+GET /api/settings            Current topic model, independent meeting-minutes model, semantic correction, and ASR selection
+PUT /api/settings            {"model":"qwen/qwen4-35b-a3b","minutesModel":"deepseek-flash","correct":false,"asr":"local|mimo"}
+GET /api/models              Primary OpenAI-compatible endpoint models, plus deepseek-flash when available
 GET /api/speakers            Speaker stable labels, display names, and counts
 PATCH /api/speakers/{label}  {"alias":"章总"}; empty string clears the alias
 PUT /api/speakers/{label}/merge  {"target":"说话人1"}; empty string unmerges

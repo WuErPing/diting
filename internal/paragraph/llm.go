@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,8 +19,10 @@ import (
 )
 
 const (
-	DefaultBaseURL = "http://localhost:1234/v1"
-	DefaultModel   = "qwen/qwen4-35b-a3b"
+	DefaultBaseURL  = "http://localhost:1234/v1"
+	DefaultModel    = "qwen/qwen4-35b-a3b"
+	DeepSeekBaseURL = "https://api.deepseek.com"
+	DeepSeekModel   = "deepseek-flash"
 )
 
 // ErrInvalidGrouping marks a fast, malformed model reply. It must not trigger
@@ -58,24 +61,28 @@ const systemPrompt = "你是会议议题分析助手。输入是同一大时间�
 	"必须完整覆盖 1..N、连续且无重叠；不新增、删除或改写原文；只输出 JSON。"
 
 type ClientConfig struct {
-	BaseURL string
-	APIKey  string
-	Model   string
-	Timeout time.Duration
+	BaseURL         string
+	APIKey          string
+	Model           string
+	Timeout         time.Duration
+	DeepSeekBaseURL string
+	DeepSeekAPIKey  string
 	// OnUsage, when set, receives the raw usage object of each successful
 	// API response (including truncated ones, which still consume tokens).
 	OnUsage func(model string, usage json.RawMessage, durationMs int64)
 }
 
 type Client struct {
-	mu           sync.RWMutex
-	baseURL      string
-	apiKey       string
-	model        string
-	mimo         bool
-	http         *http.Client
-	categoryHTTP *http.Client
-	onUsage      func(model string, usage json.RawMessage, durationMs int64)
+	mu              sync.RWMutex
+	baseURL         string
+	apiKey          string
+	model           string
+	mimo            bool
+	deepSeekBaseURL string
+	deepSeekAPIKey  string
+	http            *http.Client
+	categoryHTTP    *http.Client
+	onUsage         func(model string, usage json.RawMessage, durationMs int64)
 }
 
 func NewClient(cfg ClientConfig) *Client {
@@ -88,18 +95,23 @@ func NewClient(cfg ClientConfig) *Client {
 	if cfg.Timeout <= 0 {
 		cfg.Timeout = requestTimeout
 	}
+	if cfg.DeepSeekBaseURL == "" {
+		cfg.DeepSeekBaseURL = DeepSeekBaseURL
+	}
 	categoryTimeout := categoryRequestTimeout
 	if cfg.Timeout > categoryTimeout {
 		categoryTimeout = cfg.Timeout
 	}
 	return &Client{
-		baseURL:      strings.TrimRight(cfg.BaseURL, "/"),
-		apiKey:       cfg.APIKey,
-		model:        cfg.Model,
-		mimo:         isMiMoURL(cfg.BaseURL),
-		http:         &http.Client{Timeout: cfg.Timeout},
-		categoryHTTP: &http.Client{Timeout: categoryTimeout},
-		onUsage:      cfg.OnUsage,
+		baseURL:         strings.TrimRight(cfg.BaseURL, "/"),
+		apiKey:          cfg.APIKey,
+		model:           cfg.Model,
+		mimo:            isMiMoURL(cfg.BaseURL),
+		deepSeekBaseURL: strings.TrimRight(cfg.DeepSeekBaseURL, "/"),
+		deepSeekAPIKey:  cfg.DeepSeekAPIKey,
+		http:            &http.Client{Timeout: cfg.Timeout},
+		categoryHTTP:    &http.Client{Timeout: categoryTimeout},
+		onUsage:         cfg.OnUsage,
 	}
 }
 
@@ -158,11 +170,12 @@ func ValidateBaseURL(raw string) error {
 func (c *Client) Check(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, modelCheckTimeout)
 	defer cancel()
-	models, err := c.listModels(ctx)
+	current := c.currentModel()
+	baseURL, apiKey := c.endpointForModel(current)
+	models, err := c.listModelsAt(ctx, baseURL, apiKey)
 	if err != nil {
 		return err
 	}
-	current := c.currentModel()
 	for _, model := range models {
 		if model == current {
 			return nil
@@ -179,11 +192,29 @@ func (c *Client) Models(ctx context.Context) ([]string, error) {
 }
 
 func (c *Client) listModels(ctx context.Context) ([]string, error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/models", nil)
+	models, primaryErr := c.listModelsAt(ctx, c.baseURL, c.apiKey)
+	if c.deepSeekAPIKey == "" || c.deepSeekBaseURL == c.baseURL {
+		return models, primaryErr
+	}
+	deepSeekModels, deepSeekErr := c.listModelsAt(ctx, c.deepSeekBaseURL, c.deepSeekAPIKey)
+	if primaryErr != nil && deepSeekErr != nil {
+		return nil, errors.Join(primaryErr, deepSeekErr)
+	}
+	for _, model := range deepSeekModels {
+		if model != DeepSeekModel || slices.Contains(models, model) {
+			continue
+		}
+		models = append(models, model)
+	}
+	return models, nil
+}
+
+func (c *Client) listModelsAt(ctx context.Context, baseURL, apiKey string) ([]string, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/models", nil)
 	if err != nil {
 		return nil, err
 	}
-	c.authenticate(request)
+	c.authenticate(request, apiKey)
 	response, err := c.http.Do(request)
 	if err != nil {
 		return nil, err
@@ -414,14 +445,14 @@ func (c *Client) completeWithClient(ctx context.Context, request chatRequest, ht
 	if err != nil {
 		return "", fmt.Errorf("encode 模型服务 request: %w", err)
 	}
-	raw, status, err := c.postWithClient(ctx, body, httpClient)
+	raw, status, err := c.postWithClient(ctx, request.Model, body, httpClient)
 	if status == http.StatusBadRequest && bytes.Contains(raw, []byte("response_format")) {
 		request.ResponseFormat = nil
 		body, err = json.Marshal(request)
 		if err != nil {
 			return "", fmt.Errorf("encode 模型服务 request: %w", err)
 		}
-		raw, status, err = c.postWithClient(ctx, body, httpClient)
+		raw, status, err = c.postWithClient(ctx, request.Model, body, httpClient)
 	}
 	if err != nil {
 		return "", err
@@ -464,16 +495,17 @@ func modelAPIError(status int, raw []byte) error {
 }
 
 func (c *Client) post(ctx context.Context, body []byte) ([]byte, int, error) {
-	return c.postWithClient(ctx, body, c.http)
+	return c.postWithClient(ctx, c.currentModel(), body, c.http)
 }
 
-func (c *Client) postWithClient(ctx context.Context, body []byte, httpClient *http.Client) ([]byte, int, error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/chat/completions", bytes.NewReader(body))
+func (c *Client) postWithClient(ctx context.Context, model string, body []byte, httpClient *http.Client) ([]byte, int, error) {
+	baseURL, apiKey := c.endpointForModel(model)
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/chat/completions", bytes.NewReader(body))
 	if err != nil {
 		return nil, 0, err
 	}
 	request.Header.Set("Content-Type", "application/json")
-	c.authenticate(request)
+	c.authenticate(request, apiKey)
 	response, err := httpClient.Do(request)
 	if err != nil {
 		return nil, 0, fmt.Errorf("模型服务 request failed: %w", err)
@@ -486,12 +518,22 @@ func (c *Client) postWithClient(ctx context.Context, body []byte, httpClient *ht
 	return raw, response.StatusCode, nil
 }
 
-func (c *Client) authenticate(request *http.Request) {
-	if c.apiKey == "" {
+func (c *Client) endpointForModel(model string) (string, string) {
+	if model == DeepSeekModel {
+		if c.baseURL == c.deepSeekBaseURL {
+			return c.baseURL, c.apiKey
+		}
+		return c.deepSeekBaseURL, c.deepSeekAPIKey
+	}
+	return c.baseURL, c.apiKey
+}
+
+func (c *Client) authenticate(request *http.Request, apiKey string) {
+	if apiKey == "" {
 		return
 	}
-	request.Header.Set("api-key", c.apiKey)
-	request.Header.Set("Authorization", "Bearer "+c.apiKey)
+	request.Header.Set("api-key", apiKey)
+	request.Header.Set("Authorization", "Bearer "+apiKey)
 }
 
 type chatMessage struct {

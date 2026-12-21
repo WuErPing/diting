@@ -110,6 +110,23 @@ func TestWorkerSummarizeDayUsesOnlySelectedDaysText(t *testing.T) {
 	}
 }
 
+func TestWorkerSummarizeDayUsesDedicatedSummarizer(t *testing.T) {
+	start := time.Date(2026, 11, 7, 9, 0, 0, 0, time.Local)
+	paragraphSummarizer := &fakeDaySummarizer{markdown: "# 段落摘要模型"}
+	minutesSummarizer := &fakeDaySummarizer{markdown: "# 独立纪要模型"}
+	worker := NewWorker(WorkerOptions{
+		Segments:   fakeSegments([]store.Segment{testSegment("a", "说话人1", "确定周五发布。", start, start.Add(time.Second))}),
+		Summarizer: paragraphSummarizer, DaySummarizer: minutesSummarizer, Logf: quietLogf,
+	})
+	result, err := worker.SummarizeDay(context.Background(), "2026-11-07")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Markdown != minutesSummarizer.markdown || len(minutesSummarizer.inputs) != 1 || len(paragraphSummarizer.inputs) != 0 {
+		t.Fatalf("result = %+v, paragraph calls = %d, minutes calls = %d", result, len(paragraphSummarizer.inputs), len(minutesSummarizer.inputs))
+	}
+}
+
 func TestWorkerSummarizeDaySplitsAtThirtyMinuteGap(t *testing.T) {
 	start := time.Date(2026, 11, 7, 9, 0, 0, 0, time.Local)
 	for _, test := range []struct {

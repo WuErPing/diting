@@ -9,6 +9,7 @@ const elements = {
   settingsASR: document.querySelector("#settingsASR"),
   settingsASRHint: document.querySelector("#settingsASRHint"),
   settingsModel: document.querySelector("#settingsModel"),
+  settingsMinutesModel: document.querySelector("#settingsMinutesModel"),
   settingsCorrect: document.querySelector("#settingsCorrect"),
   settingsError: document.querySelector("#settingsError"),
   settingsSaved: document.querySelector("#settingsSaved"),
@@ -36,17 +37,17 @@ function updateASRHint(provider) {
     : t("settings.asrLocalHint");
 }
 
-function fillModelOptions(models, current) {
+function fillModelOptions(select, models, current) {
   const list = models && models.length ? models.slice() : [];
   if (current && !list.includes(current)) list.unshift(current);
-  elements.settingsModel.replaceChildren();
+  select.replaceChildren();
   const source = list.length ? list : [current || ""];
   for (const model of source) {
     const option = document.createElement("option");
     option.value = model;
     option.textContent = model || t("settings.noModels");
     option.selected = model === current;
-    elements.settingsModel.append(option);
+    select.append(option);
   }
 }
 
@@ -61,7 +62,8 @@ async function loadSettings() {
       models = available.models || [];
     } catch {
     }
-    fillModelOptions(models, settings.model);
+    fillModelOptions(elements.settingsModel, models, settings.model);
+    fillModelOptions(elements.settingsMinutesModel, models, settings.minutesModel || settings.model);
     elements.settingsASR.value = settings.asr || "local";
     updateASRHint(elements.settingsASR.value);
     elements.settingsCorrect.checked = Boolean(settings.correct);
@@ -80,7 +82,8 @@ async function submitSettings(event) {
   elements.settingsError.hidden = true;
   elements.settingsSaved.hidden = true;
   const model = elements.settingsModel.value.trim();
-  if (!model) {
+  const minutesModel = elements.settingsMinutesModel.value.trim();
+  if (!model || !minutesModel) {
     elements.settingsError.textContent = t("settings.modelRequired");
     elements.settingsError.hidden = false;
     return;
@@ -90,7 +93,7 @@ async function submitSettings(event) {
     const settings = await api("/api/settings", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model, correct: elements.settingsCorrect.checked, asr: elements.settingsASR.value }),
+      body: JSON.stringify({ model, minutesModel, correct: elements.settingsCorrect.checked, asr: elements.settingsASR.value }),
     });
     elements.settingsASR.value = settings.asr;
     updateASRHint(settings.asr);
