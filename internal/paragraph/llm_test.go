@@ -573,6 +573,83 @@ func TestClientModelsAddsDeepSeekToExistingModels(t *testing.T) {
 	}
 }
 
+func TestClientModelsAddsKimiModels(t *testing.T) {
+	local := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"data":[{"id":"qwen/qwen4-35b-a3b"}]}`))
+	}))
+	defer local.Close()
+	kimi := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer kimi-secret" {
+			t.Errorf("Authorization header = %q", r.Header.Get("Authorization"))
+		}
+		_, _ = w.Write([]byte(`{"data":[{"id":"k3.2-flash"},{"id":"kimi-for-coding"}]}`))
+	}))
+	defer kimi.Close()
+
+	client := NewClient(ClientConfig{
+		BaseURL: local.URL, KimiBaseURL: kimi.URL, KimiAPIKey: "kimi-secret",
+	})
+	models, err := client.Models(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"qwen/qwen4-35b-a3b", "k3.2-flash", "kimi-for-coding"}
+	if strings.Join(models, ",") != strings.Join(want, ",") {
+		t.Fatalf("models = %v, want %v", models, want)
+	}
+}
+
+func TestClientRoutesKimiMinutesWithKimiParams(t *testing.T) {
+	localCalls := 0
+	local := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		localCalls++
+		_, _ = w.Write([]byte(chatCompletion("local", "stop")))
+	}))
+	defer local.Close()
+	kimi := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/chat/completions" {
+			t.Errorf("path = %s", r.URL.Path)
+		}
+		if r.Header.Get("Authorization") != "Bearer kimi-secret" {
+			t.Errorf("Authorization header = %q", r.Header.Get("Authorization"))
+		}
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		if body["model"] != "k3.2-flash" || body["temperature"] != float64(1) ||
+			body["reasoning_effort"] != "low" || body["max_tokens"] != float64(kimiMinMaxTokens) {
+			t.Errorf("kimi body = %v", body)
+		}
+		_, _ = w.Write([]byte(chatCompletion("# 2026-12-22 会议纪要", "stop")))
+	}))
+	defer kimi.Close()
+
+	client := NewClient(ClientConfig{
+		BaseURL: local.URL, Model: "k3.2-flash", KimiBaseURL: kimi.URL, KimiAPIKey: "kimi-secret",
+	})
+	minutes, err := client.SummarizeDay(context.Background(), "2026-12-22", "张三：下周三上线。")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if minutes != "# 2026-12-22 会议纪要" || localCalls != 0 {
+		t.Fatalf("minutes = %q, local calls = %d", minutes, localCalls)
+	}
+}
+
+func TestApplyKimiParamsNormalizesGroupReasoning(t *testing.T) {
+	req := chatRequest{Model: "kimi-for-coding", Temperature: 0, MaxTokens: 2048, ReasoningEffort: "none"}
+	applyKimiParams(&req)
+	if req.Temperature != 1 || req.ReasoningEffort != "low" || req.MaxTokens != kimiMinMaxTokens {
+		t.Fatalf("kimi params = %+v", req)
+	}
+	nonKimi := chatRequest{Model: "qwen/qwen4-35b-a3b", Temperature: 0, MaxTokens: 2048, ReasoningEffort: "none"}
+	applyKimiParams(&nonKimi)
+	if nonKimi.Temperature != 0 || nonKimi.ReasoningEffort != "none" || nonKimi.MaxTokens != 2048 {
+		t.Fatalf("non-kimi params changed: %+v", nonKimi)
+	}
+}
+
 func TestClientRoutesDeepSeekToItsOwnEndpoint(t *testing.T) {
 	localCalls := 0
 	local := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

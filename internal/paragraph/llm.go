@@ -19,10 +19,12 @@ import (
 )
 
 const (
-	DefaultBaseURL  = "http://localhost:1234/v1"
-	DefaultModel    = "qwen/qwen4-35b-a3b"
-	DeepSeekBaseURL = "https://api.deepseek.com"
-	DeepSeekModel   = "deepseek-flash"
+	DefaultBaseURL   = "http://localhost:1234/v1"
+	DefaultModel     = "qwen/qwen4-35b-a3b"
+	DeepSeekBaseURL  = "https://api.deepseek.com"
+	DeepSeekModel    = "deepseek-flash"
+	KimiBaseURL      = "https://api.kimi.com/coding/v1"
+	kimiMinMaxTokens = 16384
 )
 
 // ErrInvalidGrouping marks a fast, malformed model reply. It must not trigger
@@ -67,6 +69,8 @@ type ClientConfig struct {
 	Timeout         time.Duration
 	DeepSeekBaseURL string
 	DeepSeekAPIKey  string
+	KimiBaseURL     string
+	KimiAPIKey      string
 	// OnUsage, when set, receives the raw usage object of each successful
 	// API response (including truncated ones, which still consume tokens).
 	OnUsage func(model string, usage json.RawMessage, durationMs int64)
@@ -80,6 +84,8 @@ type Client struct {
 	mimo            bool
 	deepSeekBaseURL string
 	deepSeekAPIKey  string
+	kimiBaseURL     string
+	kimiAPIKey      string
 	http            *http.Client
 	categoryHTTP    *http.Client
 	onUsage         func(model string, usage json.RawMessage, durationMs int64)
@@ -98,6 +104,9 @@ func NewClient(cfg ClientConfig) *Client {
 	if cfg.DeepSeekBaseURL == "" {
 		cfg.DeepSeekBaseURL = DeepSeekBaseURL
 	}
+	if cfg.KimiBaseURL == "" {
+		cfg.KimiBaseURL = KimiBaseURL
+	}
 	categoryTimeout := categoryRequestTimeout
 	if cfg.Timeout > categoryTimeout {
 		categoryTimeout = cfg.Timeout
@@ -109,6 +118,8 @@ func NewClient(cfg ClientConfig) *Client {
 		mimo:            isMiMoURL(cfg.BaseURL),
 		deepSeekBaseURL: strings.TrimRight(cfg.DeepSeekBaseURL, "/"),
 		deepSeekAPIKey:  cfg.DeepSeekAPIKey,
+		kimiBaseURL:     strings.TrimRight(cfg.KimiBaseURL, "/"),
+		kimiAPIKey:      cfg.KimiAPIKey,
 		http:            &http.Client{Timeout: cfg.Timeout},
 		categoryHTTP:    &http.Client{Timeout: categoryTimeout},
 		onUsage:         cfg.OnUsage,
@@ -193,18 +204,35 @@ func (c *Client) Models(ctx context.Context) ([]string, error) {
 
 func (c *Client) listModels(ctx context.Context) ([]string, error) {
 	models, primaryErr := c.listModelsAt(ctx, c.baseURL, c.apiKey)
-	if c.deepSeekAPIKey == "" || c.deepSeekBaseURL == c.baseURL {
-		return models, primaryErr
+	var errs []error
+	if primaryErr != nil {
+		errs = append(errs, primaryErr)
 	}
-	deepSeekModels, deepSeekErr := c.listModelsAt(ctx, c.deepSeekBaseURL, c.deepSeekAPIKey)
-	if primaryErr != nil && deepSeekErr != nil {
-		return nil, errors.Join(primaryErr, deepSeekErr)
-	}
-	for _, model := range deepSeekModels {
-		if model != DeepSeekModel || slices.Contains(models, model) {
-			continue
+	if c.deepSeekAPIKey != "" && c.deepSeekBaseURL != c.baseURL {
+		deepSeekModels, err := c.listModelsAt(ctx, c.deepSeekBaseURL, c.deepSeekAPIKey)
+		if err != nil {
+			errs = append(errs, err)
 		}
-		models = append(models, model)
+		for _, model := range deepSeekModels {
+			if model != DeepSeekModel || slices.Contains(models, model) {
+				continue
+			}
+			models = append(models, model)
+		}
+	}
+	if c.kimiAPIKey != "" && c.kimiBaseURL != c.baseURL {
+		kimiModels, err := c.listModelsAt(ctx, c.kimiBaseURL, c.kimiAPIKey)
+		if err != nil {
+			errs = append(errs, err)
+		}
+		for _, model := range kimiModels {
+			if !slices.Contains(models, model) {
+				models = append(models, model)
+			}
+		}
+	}
+	if len(errs) > 0 && len(models) == 0 {
+		return nil, errors.Join(errs...)
 	}
 	return models, nil
 }
@@ -441,6 +469,7 @@ func (c *Client) complete(ctx context.Context, request chatRequest) (string, err
 
 func (c *Client) completeWithClient(ctx context.Context, request chatRequest, httpClient *http.Client) (string, error) {
 	started := time.Now()
+	applyKimiParams(&request)
 	body, err := json.Marshal(request)
 	if err != nil {
 		return "", fmt.Errorf("encode 模型服务 request: %w", err)
@@ -525,7 +554,34 @@ func (c *Client) endpointForModel(model string) (string, string) {
 		}
 		return c.deepSeekBaseURL, c.deepSeekAPIKey
 	}
+	if c.kimiAPIKey != "" && isKimiModel(model) {
+		return c.kimiBaseURL, c.kimiAPIKey
+	}
 	return c.baseURL, c.apiKey
+}
+
+func isKimiModel(model string) bool {
+	return strings.HasPrefix(model, "kimi-") || model == "k3" ||
+		strings.HasPrefix(model, "k3-") || strings.HasPrefix(model, "k3.")
+}
+
+func applyKimiParams(request *chatRequest) {
+	if !isKimiModel(request.Model) {
+		return
+	}
+	request.Temperature = 1
+	switch request.ReasoningEffort {
+	case "low", "high", "max":
+	default:
+		request.ReasoningEffort = "low"
+	}
+	if request.MaxTokens == 0 && request.MaxCompletionTokens > 0 {
+		request.MaxTokens = request.MaxCompletionTokens
+	}
+	request.MaxCompletionTokens = 0
+	if request.MaxTokens > 0 && request.MaxTokens < kimiMinMaxTokens {
+		request.MaxTokens = kimiMinMaxTokens
+	}
 }
 
 func (c *Client) authenticate(request *http.Request, apiKey string) {

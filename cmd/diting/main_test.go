@@ -46,6 +46,37 @@ func TestResolveAPIKeysUsesPiDeepSeekAndKeepsMiMoCredentials(t *testing.T) {
 	}
 }
 
+func TestResolveAPIKeysLoadsKimiKeyFromFile(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("KIMI_API_KEY", "")
+	t.Setenv("DITING_LLM_API_KEY", "")
+	t.Setenv("DEEPSEEK_API_KEY", "")
+	t.Setenv("MIMO_API_KEY", "")
+	kimiPath := filepath.Join(home, "code", "keys", "kimi-code")
+	if err := os.MkdirAll(filepath.Dir(kimiPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(kimiPath, []byte("kimi-file-key\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := config{}
+	resolveAPIKeys(&cfg)
+	if cfg.kimiAPIKey != "kimi-file-key" {
+		t.Fatalf("Kimi API key = %q", cfg.kimiAPIKey)
+	}
+	if cfg.mimoASRAPIKey == "kimi-file-key" {
+		t.Fatalf("Kimi key must not override MiMo ASR key")
+	}
+
+	t.Setenv("KIMI_API_KEY", "kimi-env-key")
+	resolveAPIKeys(&cfg)
+	if cfg.kimiAPIKey != "kimi-env-key" {
+		t.Fatalf("Kimi env API key = %q", cfg.kimiAPIKey)
+	}
+}
+
 func TestResolveAPIKeysPreservesExplicitKeyForBothServices(t *testing.T) {
 	cfg := config{llmURL: "https://api.deepseek.com", llmAPIKey: "explicit-test-key"}
 	resolveAPIKeys(&cfg)

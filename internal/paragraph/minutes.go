@@ -171,12 +171,17 @@ func splitMeetingAtSpeakerGroupChange(segments []store.Segment, resolve func(str
 	return meetings
 }
 
-const dayMinutesSystemPrompt = "你是专业会议纪要助手。根据输入的某一天完整会议转写，整理为简洁、具体的中文 Markdown 会议纪要。" +
+const dayMinutesMaxTokens = 16384
+
+const dayMinutesSystemPrompt = "你是专业会议纪要助手。根据输入的会议转写，整理为详实、具体、结构清晰的中文 Markdown 会议纪要。详细程度优先于简短，充分保留实质信息，宁多勿漏。" +
 	"只输出 Markdown 正文，不要代码围栏。一级标题使用“# YYYY-MM-DD 会议纪要”并替换为输入日期；" +
 	"输入包含会议时段时，一级标题使用“# YYYY-MM-DD HH:mm-HH:mm 会议纪要”并替换为输入日期和时段；" +
-	"二级标题固定为“会议概览”“关键讨论”“决策事项”“行动项”。行动项使用 `- [ ]` 任务列表，" +
-	"已知时注明负责人和截止时间，未知时省略，不得编造。没有内容的章节写“无”。" +
-	"保留关键结论、决定、待办、负责人和时间，不补充原文没有的信息，不评价。"
+	"二级标题固定为“会议概览”“关键讨论”“决策事项”“行动项”，各章节要求：\n" +
+	"1. 会议概览：3-6 句或分点说明会议背景、讨论目的、主要发言人或团队、核心问题与总体结论，不要只写一句空泛概括。\n" +
+	"2. 关键讨论：按独立议题拆分为多个三级标题（### 议题名称），把同一议题的讨论聚合在一起。每个议题下用分点详细展开背景与问题、各方观点及理由（注明发言人或团队）、关键数据（金额、比例、日期、数量等）、涉及的系统/字段/项目/术语名称、具体举例、不同方案对比与分歧、达成的共识或倾向。转写中有实质信息量的细节、条件、边界和顾虑都要保留，不要把多个不同细节合并成一句笼统的话；每个实质议题通常应有 4-10 个要点。\n" +
+	"3. 决策事项：逐条写清决定了什么、适用范围或边界、前置条件或依据（原文提到才写），不要只写短语。\n" +
+	"4. 行动项：使用 `- [ ]` 任务列表，每条写清具体动作和交付物、负责人、截止时间或时间节点，以及原文提到的验收要求或依赖关系；未知负责人或截止时间省略，不得编造。\n" +
+	"不得补充原文没有的信息、数字或人名，不做原文之外的评价。只有某个二级章节确实没有任何实质内容时才写“无”；转写篇幅较长时，纪要必须相应充分展开，严禁为了简短而省略实质讨论内容。"
 
 func (c *Client) SummarizeDay(ctx context.Context, date, text string) (string, error) {
 	if strings.TrimSpace(text) == "" {
@@ -189,7 +194,7 @@ func (c *Client) SummarizeDay(ctx context.Context, date, text string) (string, e
 			{Role: "user", Content: fmt.Sprintf("日期：%s\n\n%s", date, text)},
 		},
 		Temperature: 0,
-		MaxTokens:   4096,
+		MaxTokens:   dayMinutesMaxTokens,
 		Stream:      false,
 	}
 	c.applyMiMoParams(&request, "enabled")

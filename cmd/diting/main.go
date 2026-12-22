@@ -43,6 +43,7 @@ type config struct {
 	llmURL           string
 	llmAPIKey        string
 	deepSeekAPIKey   string
+	kimiAPIKey       string
 	llmModel         string
 	llmCorrect       bool
 	mimoASRURL       string
@@ -167,7 +168,7 @@ func run(cfg config) error {
 		if err != nil {
 			return err
 		}
-		clientConfig := paragraph.ClientConfig{BaseURL: cfg.llmURL, APIKey: cfg.llmAPIKey, Model: cfg.llmModel, DeepSeekAPIKey: cfg.deepSeekAPIKey, OnUsage: onUsage}
+		clientConfig := paragraph.ClientConfig{BaseURL: cfg.llmURL, APIKey: cfg.llmAPIKey, Model: cfg.llmModel, DeepSeekAPIKey: cfg.deepSeekAPIKey, KimiAPIKey: cfg.kimiAPIKey, OnUsage: onUsage}
 		client = paragraph.NewClient(clientConfig)
 		minutesClient = paragraph.NewClient(clientConfig)
 		worker = paragraph.NewWorker(paragraph.WorkerOptions{
@@ -280,9 +281,21 @@ func resolveAPIKeys(cfg *config) {
 		cfg.mimoASRAPIKey = defaultMiMoAPIKey()
 	}
 	cfg.deepSeekAPIKey = defaultDeepSeekAPIKey()
+	cfg.kimiAPIKey = defaultKimiAPIKey()
 	if cfg.llmAPIKey == "" {
 		cfg.llmAPIKey = defaultLLMAPIKey(cfg.llmURL)
 	}
+}
+
+func defaultKimiAPIKey() string {
+	if key := os.Getenv("KIMI_API_KEY"); key != "" {
+		return key
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return readAPIKeyFile(filepath.Join(home, "code", "keys", "kimi-code"))
 }
 
 func defaultLLMAPIKey(rawBaseURL string) string {
@@ -514,7 +527,7 @@ func retranscribe(cfg config) error {
 	if err != nil {
 		return err
 	}
-	client := paragraph.NewClient(paragraph.ClientConfig{BaseURL: cfg.llmURL, APIKey: cfg.llmAPIKey, Model: cfg.llmModel, DeepSeekAPIKey: cfg.deepSeekAPIKey})
+	client := paragraph.NewClient(paragraph.ClientConfig{BaseURL: cfg.llmURL, APIKey: cfg.llmAPIKey, Model: cfg.llmModel, DeepSeekAPIKey: cfg.deepSeekAPIKey, KimiAPIKey: cfg.kimiAPIKey})
 	rebuildStats, err := paragraph.Rebuild(context.Background(), paragraphStore, segments, client, paragraphCorrector(cfg, client),
 		cfg.llmModel, paragraph.RunOptions{}, nil, recognizer.CanonicalSpeaker, progressPrinter("Paragraph rebuild"))
 	if err != nil {
@@ -565,7 +578,7 @@ func reparagraph(cfg config) error {
 		}
 	}
 
-	client := paragraph.NewClient(paragraph.ClientConfig{BaseURL: cfg.llmURL, APIKey: cfg.llmAPIKey, Model: cfg.llmModel, DeepSeekAPIKey: cfg.deepSeekAPIKey})
+	client := paragraph.NewClient(paragraph.ClientConfig{BaseURL: cfg.llmURL, APIKey: cfg.llmAPIKey, Model: cfg.llmModel, DeepSeekAPIKey: cfg.deepSeekAPIKey, KimiAPIKey: cfg.kimiAPIKey})
 
 	if cfg.recent > 0 && !cfg.dryRun {
 		return fmt.Errorf("-recent 仅用于 -dry-run 预览；要写入请去掉 -recent（全量重建段落）")

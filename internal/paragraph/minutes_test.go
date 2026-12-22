@@ -41,8 +41,13 @@ func TestClientSummarizeDayReturnsMarkdown(t *testing.T) {
 	messages, _ := body["messages"].([]any)
 	system, _ := messages[0].(map[string]any)
 	user, _ := messages[1].(map[string]any)
-	if !strings.Contains(system["content"].(string), "Markdown") {
-		t.Fatalf("system prompt = %v", system["content"])
+	for _, want := range []string{"Markdown", "详实", "三级标题", "4-10 个要点", "详细程度优先于简短"} {
+		if !strings.Contains(system["content"].(string), want) {
+			t.Fatalf("system prompt missing %q: %v", want, system["content"])
+		}
+	}
+	if body["max_tokens"] != float64(dayMinutesMaxTokens) {
+		t.Fatalf("max_tokens = %v, want %d", body["max_tokens"], dayMinutesMaxTokens)
 	}
 	if !strings.Contains(user["content"].(string), "2026-11-07") || !strings.Contains(user["content"].(string), "周五发布") {
 		t.Fatalf("user prompt = %v", user["content"])
