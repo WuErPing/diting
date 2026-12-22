@@ -1,6 +1,7 @@
 /bin/
 /models/
 /data/
+/.tmp-*/
 /dist/
 /test-results/
 /coverage.out
