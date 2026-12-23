@@ -72,7 +72,7 @@ func (e *Engine) Start(ctx context.Context) error {
 
 ### API Contract
 
-- `GET /api/status`：返回监听状态、启动时间、分段数和最近错误。
+- `GET /api/status`：返回监听状态、启动时间、分段数和最近错误。`lastInputAt` 记录本次监听最近收到音频块的时间，包含静音。断流重连时 `state` 保持 `RUNNING`，`reconnecting` 为 `true`。重连和恢复均推送 `status` 事件。
 - `GET /api/stats`：返回全量归档统计（音频文件数、总字节数、转写记录数和字符数），覆盖完整历史并短暂缓存。
 - `GET /api/days`：按本地日期返回段数、字数、音频文件数和字节数；包含没有转写记录的孤儿音频。
 - `DELETE /api/days/{date}?dryRun=1`：校验 `YYYY-MM-DD` 与同源请求；`dryRun` 时只返回影响面预览。真实删除前把当天转写快照写入 `data/backups/`，随后删除当天转写及相交段落，把 `audio/YYYYMMDD` 移到废纸篓；返回删除计数、废纸篓路径、快照路径，并广播 SSE `archive`。
@@ -95,7 +95,7 @@ func (e *Engine) Start(ctx context.Context) error {
 - `POST /api/paragraphs/{id}/correct`：用当前模型只修正指定段落，即使自动修正暂停也可执行；返回检查段落数与实际变更数，不改写原始转写或其他段落。
 - `POST /api/paragraphs/{id}/asr`：用当前选择的本地 / MiMo ASR 重新识别指定段落的全部录音，原子更新原始逐句转写，再按原边界刷新该派生段落；任一录音缺失或解码失败则整段不改，返回录音数与文本变更数。
 - `POST /api/paragraphs/{id}/summarize`：用当前段落模型总结指定段落，把独立摘要保存到 `digest` 并显示在正文下方；不改写原始转写、段落正文、议题名称或主题简介。右侧主题链接按段落 ID 滚动定位并高亮对应文稿。
-- `GET /api/events`：SSE，事件为 `status`、`interim`、`segment`、`paragraph`、`archive`、`error`；`segment` 携带 `speakerName`，`paragraph` 只携带段落元信息，不携带正文。
+- `GET /api/events`：SSE，事件为 `status`、`input`、`interim`、`segment`、`paragraph`、`archive`、`error`。`input` 每秒最多推送一次最新的音频块时间戳（RFC 3339），不携带音频。`segment` 携带 `speakerName`，`paragraph` 只携带段落元信息，不携带正文。
 - `GET /health`：存活探针，返回 `{"status":"ok"}`。
 - `GET /ready`：就绪探针，停止中返回 503，否则返回当前状态。
 - `GET /metrics`：Prometheus 文本格式指标，包含分段保存数、LLM 请求/失败数、SSE 连接数、音频丢弃数等。
@@ -196,7 +196,7 @@ Unit tests cover the speaker registry (including aliases and voiceprint update r
 
 ### API Contract
 
-- `GET /api/status`: returns listening state, start time, segment count, and last error.
+- `GET /api/status` returns listening state, start time, segment count, and last error. `lastInputAt` records the most recent audio chunk in this session, including silence. During automatic recovery, `state` stays `RUNNING` and `reconnecting` is `true`. Both interruption and recovery emit a `status` event.
 - `GET /api/stats`: returns full archive statistics (audio file count, total bytes, transcript record count, and character count), covering the entire history with a short-lived cache.
 - `GET /api/days`: returns segment count, character count, audio file count, and bytes per local date; includes orphan audio without transcript records.
 - `DELETE /api/days/{date}?dryRun=1`: validates `YYYY-MM-DD` and same-origin requests; with `dryRun` it only returns an impact preview. Before a real deletion, the day's transcript snapshot is written to `data/backups/`, then the day's transcripts and intersecting paragraphs are deleted and `audio/YYYYMMDD` is moved to the Trash; returns deletion counts, Trash path, snapshot path, and broadcasts SSE `archive`.
@@ -219,7 +219,7 @@ Unit tests cover the speaker registry (including aliases and voiceprint update r
 - `POST /api/paragraphs/{id}/correct`: corrects only the specified paragraph with the current model, even when automatic correction is paused; returns checked and actually changed counts without rewriting original transcripts or other paragraphs.
 - `POST /api/paragraphs/{id}/asr`: re-recognizes all recordings of the specified paragraph with the currently selected local / MiMo ASR, atomically updates the original per-utterance transcripts, then refreshes the derived paragraph along its original boundaries; if any recording is missing or fails to decode, the whole paragraph is left unchanged; returns recording and text-change counts.
 - `POST /api/paragraphs/{id}/summarize`: summarizes the specified paragraph with the current paragraph model, saves the standalone digest to `digest`, and displays it below the body; does not rewrite original transcripts, paragraph bodies, topic names, or topic summaries. Topic links on the right scroll to the paragraph ID and highlight the corresponding transcript.
-- `GET /api/events`: SSE with events `status`, `interim`, `segment`, `paragraph`, `archive`, `error`; `segment` carries `speakerName`, and `paragraph` carries only paragraph metadata, not the body.
+- `GET /api/events`: SSE with events `status`, `input`, `interim`, `segment`, `paragraph`, `archive`, `error`. The `input` event sends only the latest audio timestamp (RFC 3339) at most once per second. `segment` carries `speakerName`, and `paragraph` carries only paragraph metadata, not the body.
 - `GET /health`: liveness probe, returns `{"status":"ok"}`.
 - `GET /ready`: readiness probe, returns 503 while stopping, otherwise the current state.
 - `GET /metrics`: Prometheus text-format metrics including saved segments, LLM requests/failures, SSE connections, dropped audio chunks, and more.

@@ -100,6 +100,8 @@ DITING_LOG_LEVEL=LEVEL        日志级别：debug、info、warn、error，默�
 
 #### 首页
 
+首页的绿色“麦克风采集正常”表示最近 3 秒内收到了音频，下面一行显示是否检测到人声。连续约 3 秒收不到音频数据时，首页显示“麦克风输入中断，正在重连…”。谛听会保存中断前已检测到的语音，重新打开系统默认麦克风。打开失败时每 2 秒重试，收到音频后提示消失。静音也算有效输入。手动停止监听会取消重试。中断期间没有收到的声音无法补录。
+
 - **左侧**：运行状态、麦克风启停、全量归档统计和按天日历。日历格子的颜色深浅按当天录音体积分级；点击日期可筛选当天文稿、查看统计、按当前模型重新分类主题、生成或重新打开会议纪要，并把整天数据移到废纸篓。
 - **中间**：Markdown 合并文稿，讲话时在末尾显示临时文本，品牌旁动画区分等待人声与正在说话。可进入声音记录页、下载完整 `.md` 或隐藏文稿。
 - **右侧**：主题按“大时间段 + 大主题 → 小主题”归组，15 分钟静音才开启新的大时间段；每个时间段只保留一个大主题，具体差异由小主题承载。显示时段、简短标题和支持 Markdown 的总结。默认只展开最新大类，其余折叠，手动展开状态在刷新时保留；点击小主题可定位到对应文稿段落。
@@ -320,7 +322,7 @@ POST /api/paragraphs/correct {"limit":500}；手动修正最近窗口内的派�
 POST /api/paragraphs/{id}/correct 只手动修正指定段落
 POST /api/paragraphs/{id}/asr 用当前 ASR 重新识别指定段落的全部录音
 POST /api/paragraphs/{id}/summarize 用当前段落模型生成独立摘要
-GET /api/events              SSE: status / interim / segment / paragraph / archive / error
+GET /api/events              SSE: status / input / interim / segment / paragraph / archive / error
 GET /health                  存活探针
 GET /ready                   就绪探针
 GET /metrics                 Prometheus 格式指标
@@ -445,6 +447,8 @@ By default, recognition and storage stay local and no audio is uploaded. Final W
 The home page, records page, and settings page all use the embedded brand logo and favicon, with no extra static file serving. Pages pick Chinese or English based on the browser language by default and can be switched manually in the top-right corner; the choice is stored locally in the browser.
 
 #### Home Page
+
+The green “Mic input active” label confirms that audio arrived within the last three seconds. The line below shows whether speech was detected. After about three seconds without audio data, the home page shows “Mic input lost. Reconnecting…”. Diting saves speech detected before the interruption and reopens the default microphone. If opening fails, it retries every two seconds. The warning clears when audio arrives, including silence. Stopping listening cancels retries. Audio missed during an interruption cannot be recovered.
 
 - **Left**: running state, microphone start/stop, full archive statistics, and a daily calendar. Calendar cell shading scales with the day's recording volume; clicking a date filters that day's transcript, shows statistics, reclassifies topics with the current model, generates or reopens meeting minutes, and can move the whole day's data to the Trash.
 - **Center**: the merged Markdown transcript, with interim text appended at the end while speaking and an animation next to the brand mark distinguishing waiting for speech from active speaking. You can open the records page, download the full `.md`, or hide the transcript.
@@ -666,7 +670,7 @@ POST /api/paragraphs/correct {"limit":500}; manually correct derived paragraphs 
 POST /api/paragraphs/{id}/correct Manually correct only the specified paragraph
 POST /api/paragraphs/{id}/asr Re-recognize all recordings of the specified paragraph with the current ASR
 POST /api/paragraphs/{id}/summarize Generate a standalone digest with the current paragraph model
-GET /api/events              SSE: status / interim / segment / paragraph / archive / error
+GET /api/events              SSE: status / input / interim / segment / paragraph / archive / error
 GET /health                  Liveness probe
 GET /ready                   Readiness probe
 GET /metrics                 Prometheus-format metrics

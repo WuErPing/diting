@@ -570,7 +570,7 @@ paths:
       summary: Server-Sent Events real-time stream
       responses:
         '200':
-          description: SSE stream
+          description: SSE stream. The input event sends the latest microphone input timestamp (RFC 3339) at most once per second.
           content:
             text/event-stream: {}
 components:
@@ -613,6 +613,13 @@ components:
         startedAt:
           type: string
           format: date-time
+        lastInputAt:
+          type: string
+          format: date-time
+          description: Time of the latest audio chunk in this session, including silence. Omitted until the first chunk arrives.
+        reconnecting:
+          type: boolean
+          description: True while recovering from interrupted input. The session stays RUNNING and can be stopped manually.
         segmentCount:
           type: integer
         droppedChunks:

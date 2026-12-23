@@ -33,6 +33,8 @@ const (
 type Status struct {
 	State         CaptureState `json:"state"`
 	StartedAt     *time.Time   `json:"startedAt,omitempty"`
+	LastInputAt   *time.Time   `json:"lastInputAt,omitempty"`
+	Reconnecting  bool         `json:"reconnecting"`
 	SegmentCount  uint64       `json:"segmentCount"`
 	DroppedChunks uint64       `json:"droppedChunks"`
 	LastError     string       `json:"lastError,omitempty"`
@@ -151,6 +153,11 @@ func (e *Engine) Status() Status {
 	defer e.mu.RUnlock()
 	status := e.status
 	status.DroppedChunks = e.dropped.Load()
+	if e.capture != nil {
+		if last := e.capture.LastInputAt(); !last.IsZero() {
+			status.LastInputAt = &last
+		}
+	}
 	return status
 }
 
@@ -181,7 +188,7 @@ func (e *Engine) Start() error {
 		store:      e.store,
 		engine:     e,
 	}
-	capture, err := audio.StartCapture(pcm, &e.dropped)
+	capture, err := audio.StartCapture(pcm, &e.dropped, e.setReconnecting)
 	if err != nil {
 		sherpa.DeleteOnlineStream(stream)
 		sherpa.DeleteVoiceActivityDetector(vad)
@@ -189,14 +196,8 @@ func (e *Engine) Start() error {
 		return err
 	}
 
-	e.capture = capture
 	e.session = session
-	now := time.Now()
-	e.setStatus(Status{
-		State:        StateRunning,
-		StartedAt:    &now,
-		SegmentCount: e.status.SegmentCount,
-	})
+	e.setCaptureState(StateRunning, capture)
 	observability.CaptureState.Set(1)
 	go session.run()
 	return nil
@@ -209,15 +210,15 @@ func (e *Engine) Stop() {
 		return
 	}
 
-	e.setStatus(Status{State: StateStopping, SegmentCount: e.status.SegmentCount})
+	capture := e.capture
+	e.setCaptureState(StateStopping, nil)
 	observability.CaptureState.Set(2)
 	session := e.session
-	e.capture.Close()
+	capture.Close()
 	close(session.pcm)
 	<-session.done
-	e.capture = nil
 	e.session = nil
-	e.setStatus(Status{State: StateStopped, SegmentCount: e.status.SegmentCount})
+	e.setCaptureState(StateStopped, nil)
 	observability.CaptureState.Set(0)
 }
 
@@ -364,9 +365,25 @@ func (e *Engine) SetSpeakerMerge(label, target string) error {
 	return e.speakers.SetMerge(label, target)
 }
 
-func (e *Engine) setStatus(status Status) {
+func (e *Engine) setCaptureState(state CaptureState, capture *audio.Capture) {
 	e.mu.Lock()
-	e.status = status
+	e.capture = capture
+	e.status = Status{State: state, SegmentCount: e.status.SegmentCount}
+	if state == StateRunning {
+		now := time.Now()
+		e.status.StartedAt = &now
+	}
+	e.mu.Unlock()
+	e.publish(Event{Type: "status", Status: e.Status()})
+}
+
+func (e *Engine) setReconnecting(reconnecting bool) {
+	e.mu.Lock()
+	if e.status.State != StateRunning {
+		e.mu.Unlock()
+		return
+	}
+	e.status.Reconnecting = reconnecting
 	e.mu.Unlock()
 	e.publish(Event{Type: "status", Status: e.Status()})
 }

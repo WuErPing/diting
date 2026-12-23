@@ -569,7 +569,7 @@ paths:
       summary: Server-Sent Events 实时事件流
       responses:
         '200':
-          description: SSE 流
+          description: SSE 流。input 事件每秒最多发送一次最新的麦克风音频块时间戳（RFC 3339）。
           content:
             text/event-stream: {}
 components:
@@ -612,6 +612,13 @@ components:
         startedAt:
           type: string
           format: date-time
+        lastInputAt:
+          type: string
+          format: date-time
+          description: 本次监听最近收到非空音频块的时间，含静音。收到首个音频块前省略。
+        reconnecting:
+          type: boolean
+          description: 监听期间输入中断时为 true。重连期间 state 保持 RUNNING，可手动停止。
         segmentCount:
           type: integer
         droppedChunks:

@@ -368,10 +368,24 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 
 	keepAlive := time.NewTicker(15 * time.Second)
 	defer keepAlive.Stop()
+	inputTick := time.NewTicker(time.Second)
+	defer inputTick.Stop()
+	var lastSent time.Time
 	for {
 		select {
 		case <-r.Context().Done():
 			return
+		case <-inputTick.C:
+			// Speech events can be minutes apart. Only report actual PCM progress.
+			status := s.engine.Status()
+			if status.State != engine.StateRunning || status.Reconnecting || status.LastInputAt == nil || status.LastInputAt.Equal(lastSent) {
+				continue
+			}
+			lastSent = *status.LastInputAt
+			if err := writeSSE(w, "input", lastSent); err != nil {
+				return
+			}
+			flusher.Flush()
 		case <-keepAlive.C:
 			if _, err := fmt.Fprint(w, ": keepalive\n\n"); err != nil {
 				return

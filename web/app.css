@@ -8,6 +8,7 @@
   --signal: #e8b45a;
   --signal-ink: #211a0e;
   --interim: #80bcc7;
+  --mic-active: #91d7b4;
   --danger: #f0a08e;
   --radius: 6px;
   --display: "Songti SC", "Noto Serif CJK SC", STSong, serif;
@@ -67,10 +68,24 @@ button:focus-visible, a:focus-visible, audio:focus-visible {
 }
 .voice-state-bars > span:nth-child(2), .voice-state-bars > span:nth-child(4) { height: 16px; }
 .voice-state-bars > span:nth-child(3) { height: 22px; }
+.voice-state-text { display: grid; line-height: 1.45; gap: 2px; }
+.mic-status { display: none; color: var(--mic-active); font-size: 13px; font-weight: 600; }
+.voice-state:is(.is-waiting, .is-speaking) .mic-status { display: block; }
 .voice-state-label { color: var(--muted); font-size: 11px; white-space: nowrap; }
 .voice-state.is-waiting .voice-state-bars > span { animation: voice-wait 1.8s ease-in-out infinite; }
 .voice-state.is-speaking .voice-state-bars > span { background: var(--interim); animation: voice-speaking 650ms ease-in-out infinite; }
 .voice-state.is-speaking .voice-state-label { color: var(--interim); }
+.voice-state:is(.is-reconnecting, .is-checking) .voice-state-bars { display: none; }
+.voice-state.is-checking .voice-state-label { font-size: 13px; white-space: normal; }
+.voice-state.is-reconnecting .voice-state-label {
+  display: block;
+  color: var(--danger);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: normal;
+}
+.listener-panel:has(.is-reconnecting) { border-color: var(--danger); }
+.listener-panel .voice-state.is-reconnecting { flex: 1 1 140px; }
 .voice-state .voice-state-bars > span:nth-child(2) { animation-delay: 100ms; }
 .voice-state .voice-state-bars > span:nth-child(3) { animation-delay: 200ms; }
 .voice-state .voice-state-bars > span:nth-child(4) { animation-delay: 300ms; }
@@ -834,10 +849,9 @@ footer {
   .language-control select { min-height: 30px; font-size: 11px; }
   .identity { gap: 12px; }
   .masthead > .listener-panel { max-width: 100%; gap: 12px; }
-  .voice-state { gap: 0; margin-left: 0; padding-left: 8px; }
+  .voice-state { gap: 8px; margin-left: 0; padding-left: 8px; }
   .voice-state-bars { gap: 2px; }
   .voice-state-bars > span { width: 2px; }
-  .voice-state-label { display: none; }
   .identity .eyebrow { font-size: 9px; }
   .seal { width: 44px; height: 44px; }
   h1 { font-size: 34px; }

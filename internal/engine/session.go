@@ -43,6 +43,17 @@ func (s *captureSession) run() {
 	var current *utterance
 	var totalSamples int64
 	for samples := range s.pcm {
+		if samples == nil {
+			// A device interruption ends this utterance even if the microphone
+			// never sent the trailing silence needed by VAD.
+			s.flush(current)
+			s.vad.Reset()
+			s.recognizer.Reset(s.stream)
+			current = nil
+			ring = ring[:0]
+			totalSamples = 0
+			continue
+		}
 		before := append([]float32(nil), ring...)
 		s.stream.AcceptWaveform(SampleRate, samples)
 		s.vad.AcceptWaveform(samples)
@@ -80,6 +91,10 @@ func (s *captureSession) run() {
 		}
 	}
 
+	s.flush(current)
+}
+
+func (s *captureSession) flush(current *utterance) {
 	if current != nil {
 		// Slightly longer than MinSilenceDuration so the last segment can end naturally.
 		tail := make([]float32, SampleRate*12/10)

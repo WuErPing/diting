@@ -25,11 +25,14 @@
         </div>
       </div>
       <section class="listener-panel" data-i18n-aria-label="controls.label" aria-label="Listening controls">
-        <div class="voice-state is-waiting" id="voiceState" role="status" hidden>
+        <div class="voice-state" id="voiceState" role="status" hidden>
           <span class="voice-state-bars" aria-hidden="true">
             <span></span><span></span><span></span><span></span><span></span>
           </span>
-          <span class="voice-state-label" id="voiceStateLabel" data-i18n="voice.waiting">Waiting for speech</span>
+          <span class="voice-state-text">
+            <span class="mic-status" data-i18n="voice.capturing">Mic input active</span>
+            <span class="voice-state-label" id="voiceStateLabel"></span>
+          </span>
         </div>
         <button class="icon-button listener-toggle" id="toggleButton" type="button" data-i18n-aria-label="action.startListening" data-i18n-title="action.startListening" aria-label="Start listening" title="Start listening" disabled>
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">

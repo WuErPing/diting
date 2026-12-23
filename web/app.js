@@ -185,11 +185,16 @@ function formatUptime(startedAt) {
 }
 
 function updateVoiceIndicator() {
-  const presentation = voicePresentation(currentStatus.state, speaking);
+  const connected = elements.connection.classList.contains("is-connected");
+  const status = connected ? currentStatus : { ...currentStatus, lastInputAt: null };
+  const presentation = voicePresentation(status, speaking);
   elements.voiceState.hidden = presentation.hidden;
   elements.voiceState.classList.toggle("is-waiting", presentation.mode === "waiting");
   elements.voiceState.classList.toggle("is-speaking", presentation.mode === "speaking");
-  if (presentation.labelKey) elements.voiceStateLabel.textContent = t(presentation.labelKey);
+  elements.voiceState.classList.toggle("is-reconnecting", presentation.mode === "reconnecting");
+  elements.voiceState.classList.toggle("is-checking", presentation.mode === "checking");
+  const label = presentation.labelKey ? t(presentation.labelKey) : "";
+  if (elements.voiceStateLabel.textContent !== label) elements.voiceStateLabel.textContent = label;
 }
 
 function setSpeaking(active) {
@@ -214,12 +219,12 @@ function updateStatus(status) {
   elements.droppedChunks.textContent = status.droppedChunks || 0;
   if (!running && stopping === false) elements.uptime.textContent = "00:00:00";
   showError(status.lastError || "");
-  if (!running) {
+  if (!running || status.reconnecting) {
     setSpeaking(false);
   } else {
     updateVoiceIndicator();
   }
-  if (!running && !stopping) hideLivePreview();
+  if ((!running && !stopping) || status.reconnecting) hideLivePreview();
 }
 
 let numberFormat = new Intl.NumberFormat(i18n.localeTag);
@@ -1134,12 +1139,18 @@ function connectEvents() {
     if (event.data) return;
     elements.connection.classList.remove("is-connected");
     elements.connectionText.textContent = t("connection.reconnecting");
+    setSpeaking(false);
   };
   eventSource.addEventListener("status", (event) => updateStatus(JSON.parse(event.data)));
+  eventSource.addEventListener("input", (event) => {
+    currentStatus.lastInputAt = JSON.parse(event.data);
+    updateVoiceIndicator();
+  });
   eventSource.addEventListener("error", (event) => {
     if (event.data) updateStatus(JSON.parse(event.data));
   });
   eventSource.addEventListener("interim", (event) => {
+    if (currentStatus.reconnecting) return;
     setSpeaking(true);
     updateLivePreview(JSON.parse(event.data));
   });
@@ -1303,6 +1314,7 @@ elements.showPreviewButton.addEventListener("click", () => {
 setInterval(() => {
   if (currentStatus.state === "RUNNING") {
     elements.uptime.textContent = formatUptime(currentStatus.startedAt);
+    updateVoiceIndicator();
   }
 }, 1000);
 
